@@ -56,7 +56,7 @@ export default function GalleryPage() {
             <h1>내 보관함</h1>
             <p>작업 예시와 참조 이미지를 한곳에서 둘러보세요.</p>
           </div>
-          <Link className="button-primary library-create" href="/">
+          <Link className="button-primary library-create" href="/dashboard">
             <Icon name="sparkles" size={16} /> 새 작업 시작
           </Link>
         </div>

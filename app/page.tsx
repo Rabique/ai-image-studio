@@ -1,10 +1,5 @@
-import { StudioPage } from "./studio-page";
-import { AppShell } from "./components/app-shell";
+import { LandingPage } from "./landing-page";
 
 export default function Home() {
-  return (
-    <AppShell>
-      <StudioPage />
-    </AppShell>
-  );
+  return <LandingPage />;
 }

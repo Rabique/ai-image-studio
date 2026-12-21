@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Icon } from "./ui-icon";
 
 const navigation = [
-  { href: "/", label: "스튜디오", icon: "sparkles" as const },
+  { href: "/dashboard", label: "스튜디오", icon: "sparkles" as const },
   { href: "/gallery", label: "내 보관함", icon: "grid" as const },
   { href: "/billing", label: "요금제", icon: "wallet" as const },
 ];
