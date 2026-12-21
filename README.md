@@ -1,38 +1,21 @@
 # ai-image-studio
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+PersonaCanvas는 얼굴 특징은 유지하면서 이미지의 스타일, 의상, 배경을 바꾸는 AI 이미지 스튜디오입니다. Stitch 디자인을 바탕으로 스튜디오, 보관함, 요금제, 소셜 로그인 화면을 구성했습니다.
 
-## Getting Started
-
-First, run the development server:
+## 로컬 실행
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+브라우저에서 [http://localhost:3000](http://localhost:3000)을 엽니다.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 화면
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `/` — 이미지 편집 및 생성 작업 화면
+- `/gallery` — 샘플 이미지 검색, 필터, 즐겨찾기 및 다운로드
+- `/billing` — Polar 요금제와 크레딧 상품 미리보기
+- `/login` — Google 및 카카오 소셜 로그인 화면
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+현재 이미지 생성, 로그인, 결제, 사용자별 보관함은 UI 미리보기 단계입니다. 실제 서비스 동작에는 모델 API, Supabase Auth/DB/Storage, Polar 상품·체크아웃·웹훅 설정이 필요합니다. 로그인은 Google과 카카오 제공자만 사용할 예정이며, 인증 자격 증명은 클라이언트 코드에 두지 않습니다.
