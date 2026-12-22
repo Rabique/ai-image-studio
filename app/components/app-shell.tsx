@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { AuthAccount, AuthError } from "./auth-account";
 import { Icon } from "./ui-icon";
 
 const navigation = [
@@ -55,12 +56,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="topbar-actions">
           <span className="setup-pill"><span /> 연동 준비 중</span>
-          <Link className="avatar-link" href="/login" aria-label="로그인">
-            <span className="avatar-placeholder">P</span>
-            <span className="avatar-label">로그인</span>
-          </Link>
+          <AuthAccount />
         </div>
       </header>
+      <AuthError />
       <main className="page-content">{children}</main>
       <footer className="app-footer">
         <span>PersonaCanvas</span>

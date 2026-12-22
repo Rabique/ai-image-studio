@@ -3,7 +3,16 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { AuthAccount, AuthError } from "./components/auth-account";
+import { useAuth } from "./components/auth-provider";
 import { Icon } from "./components/ui-icon";
+
+function StartLink({ className, children }: { className: string; children: ReactNode }) {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <span aria-disabled="true" className={`${className} auth-link-loading`}>{children}</span>;
+  return <Link className={className} href={user ? "/dashboard" : "/auth"}>{children}</Link>;
+}
 
 const heroCards = [
   { src: "/personacanvas/exhibition-poster.webp", alt: "전시 포스터 디자인 예시" },
@@ -75,6 +84,7 @@ const plans = [
 ];
 
 export function LandingPage() {
+  const { user } = useAuth();
   const [selectedVariant, setSelectedVariant] = useState(0);
   const [selectedSample, setSelectedSample] = useState<(typeof generatedSamples)[number] | null>(null);
   const [isYearly, setIsYearly] = useState(false);
@@ -113,9 +123,11 @@ export function LandingPage() {
           <a href="#pricing">요금제</a>
         </nav>
         <div className="landing-actions">
-          <Link className="button-primary landing-header-cta" href="/login">시작하기</Link>
+          <AuthAccount />
+          {!user && <StartLink className="button-primary landing-header-cta">시작하기</StartLink>}
         </div>
       </header>
+      <AuthError />
 
       <main>
         <section className="landing-hero" id="hero">
@@ -278,7 +290,7 @@ export function LandingPage() {
                 <h2>생성부터 리터칭까지,<br />하나의 워크스페이스에서.</h2>
                 <p>이미지 제작에 필요한 도구를 한곳에 모았습니다.</p>
               </div>
-              <Link className="text-link" href="/dashboard">대시보드 둘러보기 <Icon name="arrow-right" size={15} /></Link>
+              <StartLink className="text-link">대시보드 둘러보기 <Icon name="arrow-right" size={15} /></StartLink>
             </div>
             <div className="feature-cards">
               <article className="feature-card">
@@ -315,7 +327,7 @@ export function LandingPage() {
                   <span><i /> <i /> <i /></span>
                   <code><em>POST</em> /api/images/generate<br /><b>provider</b>: <strong>ideogram</strong><br /><b>prompt</b>: <strong>your idea</strong></code>
                 </div>
-                <Link className="api-card-link" href="/dashboard">편집기 미리보기 <Icon name="arrow-up-right" size={15} /></Link>
+                <StartLink className="api-card-link">편집기 미리보기 <Icon name="arrow-up-right" size={15} /></StartLink>
               </article>
             </div>
           </div>
@@ -327,9 +339,9 @@ export function LandingPage() {
               <span className="section-overline">YOUR NEXT CREATION</span>
               <h2>다음 장면을,<br />당신의 아이디어로.</h2>
               <p>대시보드에서 이미지 생성·편집 스튜디오를 미리 확인해보세요.</p>
-              <Link className="button-primary landing-cta-button" href="/login">
+              <StartLink className="button-primary landing-cta-button">
                 대시보드에서 시작하기 <Icon name="arrow-right" size={16} />
-              </Link>
+              </StartLink>
             </div>
             <div aria-hidden="true" className="landing-cta-art">
               <div className="landing-cta-image cta-image-back">
@@ -386,9 +398,9 @@ export function LandingPage() {
                       ))}
                     </ul>
                   </div>
-                  <Link className={plan.featured ? "button-primary landing-plan-button" : "button-secondary landing-plan-button"} href="/login">
+                  <StartLink className={plan.featured ? "button-primary landing-plan-button" : "button-secondary landing-plan-button"}>
                     대시보드에서 시작하기 <Icon name="arrow-right" size={14} />
-                  </Link>
+                  </StartLink>
                 </article>
               ))}
             </div>
@@ -403,7 +415,7 @@ export function LandingPage() {
           <span>persona<span className="brand-light">canvas</span></span>
         </Link>
         <span className="landing-footer-copy">얼굴은 그대로, 스타일은 자유롭게.</span>
-        <div><a href="#pricing">요금제</a><Link href="/login">로그인</Link><Link href="/dashboard">대시보드</Link></div>
+        <div><a href="#pricing">요금제</a><StartLink className="">대시보드</StartLink></div>
         <span className="landing-copyright">© 2026 PersonaCanvas · UI 미리보기</span>
       </footer>
     </div>

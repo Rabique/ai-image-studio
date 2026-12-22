@@ -84,7 +84,7 @@ export default function BillingPage() {
         </section>
 
         <div className="billing-footnote"><Icon name="lock" size={14} /> 결제 처리는 Polar, 사용자와 크레딧 정보는 Supabase 연동을 준비하고 있습니다.</div>
-        <div className="billing-bottom-link"><span>이미 계정이 있으신가요?</span><Link href="/login">Google 또는 카카오로 로그인 <Icon name="arrow-right" size={14} /></Link></div>
+        <div className="billing-bottom-link"><span>계정으로 계속하기</span><Link href="/auth">Google 또는 카카오로 계속하기 <Icon name="arrow-right" size={14} /></Link></div>
       </div>
 
       {notice && (

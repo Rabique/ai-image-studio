@@ -75,6 +75,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .setup-pill > span { width: 7px; height: 7px; border-radius: 50%; background: #d3a454; box-shadow: 0 0 0 3px #f7f0e2; }
 .avatar-link { display: inline-flex; align-items: center; gap: 9px; font-size: 12px; color: #53615f; font-weight: 600; }
 .avatar-placeholder { width: 31px; height: 31px; border-radius: 50%; display: grid; place-items: center; color: var(--primary); background: #e1efec; font-size: 13px; font-weight: 700; }
+.auth-signout-button { padding: 7px 10px; border: 1px solid #e2e9e7; border-radius: 8px; color: #53615f; background: white; font-size: 10px; font-weight: 600; cursor: pointer; }
+.auth-signout-button:hover { border-color: #b6d2cd; color: var(--primary); }
 .mobile-menu-button { display: none; }
 .page-content { width: min(1240px, calc(100% - 72px)); margin: 0 auto; padding: 40px 0 54px; flex: 1; }
 .app-footer { border-top: 1px solid #e8eeec; display: flex; justify-content: space-between; padding: 18px max(5.1%, calc((100% - 1240px) / 2)); color: #8d9997; font-size: 11px; letter-spacing: .01em; }
@@ -278,6 +280,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .social-login-options { display: grid; gap: 10px; margin-top: 24px; }
 .social-button { min-height: 43px; display: flex; align-items: center; justify-content: center; gap: 9px; border: 0; border-radius: 999px; color: white; font-size: 11px; font-weight: 650; cursor: pointer; transition: filter .15s ease, transform .15s ease; }
 .social-button:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.social-button:disabled { cursor: not-allowed; opacity: .48; filter: grayscale(.35); transform: none; }
 .social-button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 .google-button { background: linear-gradient(100deg, #1769e8, #2d83ff); }
 .kakao-button { color: #241d00; background: linear-gradient(100deg, #ffd900, #fee500); }
@@ -286,8 +289,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .kakao-mark i { width: 2px; height: 2px; border-radius: 50%; background: #fee500; }
 .auth-divider { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; color: #858585; font-size: 9px; }
 .auth-divider::before, .auth-divider::after { content: ""; height: 1px; flex: 1; background: #292929; }
+.auth-status, .auth-error { margin: 13px 0 0; font-size: 9px; line-height: 1.6; }
+.auth-status { color: #a0a0a0; }
+.auth-error { color: #ff9e8e; }
 .auth-terms { margin: 20px 0 0; color: #787878; font-size: 8px; line-height: 1.6; }
 .auth-toast { right: 22px; bottom: 22px; }
+.auth-global-toast { position: fixed; right: 22px; bottom: 22px; z-index: 50; }
 
 @media (max-width: 1050px) {
   .topbar { gap: 24px; padding: 0 4%; }
@@ -407,6 +414,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .landing-nav a, .landing-login { color: #64716e; font-size: 22px; font-weight: 600; transition: color .15s ease; }
 .landing-nav a:hover, .landing-login:hover { color: var(--primary); }
 .landing-actions { justify-self: end; display: flex; align-items: center; gap: 21px; }
+.auth-account-loading { color: #64716e; font-size: 12px; }
+.auth-link-loading { opacity: .6; cursor: wait; }
+.landing-actions .avatar-label { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .landing-header-cta { min-height: 36px; border-radius: 8px; padding: 0 14px; font-size: 20px; }
 .landing-hero { position: relative; isolation: isolate; height: clamp(760px, calc(100svh - 72px), 820px); min-height: 760px; overflow: hidden; padding: 0; background: radial-gradient(ellipse at 50% 45%, rgba(255,255,255,.44) 0%, rgba(251,253,252,.32) 38%, rgba(240,247,245,.2) 100%); }
 .hero-content { width: min(100%, 1080px); position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; margin: 0 auto; padding: 52px 24px 0; text-align: center; }
@@ -599,11 +609,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 @media (max-width: 680px) {
   html { scroll-padding-top: 61px; }
-  .landing-header { height: 61px; gap: 0; padding: 0 16px; }
+  .landing-header { height: 61px; grid-template-columns: 1fr auto; gap: 0; padding: 0 16px; }
   .landing-header .brand { font-size: 15px; }
   .landing-header .brand-mark { width: 30px; height: 30px; }
   .landing-nav { display: none; }
-  .landing-actions { gap: 12px; }
+  .landing-actions { gap: 7px; }
   .landing-login { font-size: 10px; }
   .landing-header-cta { min-height: 33px; padding: 0 10px; font-size: 18px; }
   .landing-hero { height: clamp(680px, calc(100svh - 61px), 780px); min-height: 680px; }
