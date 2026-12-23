@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { imageQualities } from "../lib/image-generation";
 import { Icon } from "./components/ui-icon";
 
 const examples = [
@@ -15,8 +16,12 @@ export function StudioPage() {
   const [prompt, setPrompt] = useState(examples[0].prompt);
   const [selectedExample, setSelectedExample] = useState(0);
   const [aspectRatio, setAspectRatio] = useState("2:3");
+  const [quality, setQuality] = useState<(typeof imageQualities)[number]>("low");
   const [compare, setCompare] = useState(false);
   const [referencePreview, setReferencePreview] = useState<string | null>(null);
+  const [referenceFile, setReferenceFile] = useState<File | null>(null);
+  const [result, setResult] = useState<{ id: string; prompt: string; ratio: string; reference: File | null } | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [notice, setNotice] = useState("");
   const uploadInput = useRef<HTMLInputElement>(null);
 
@@ -30,12 +35,46 @@ export function StudioPage() {
 
   function chooseFile(file?: File) {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setNotice("이미지 파일만 업로드할 수 있어요.");
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 900_000 || file.size === 0) {
+      setNotice("900KB 이하의 PNG, JPEG 또는 WebP 파일을 선택해 주세요.");
       return;
     }
+    setReferenceFile(file);
     setReferencePreview(URL.createObjectURL(file));
+    setCompare(false);
     setNotice("참조 이미지 미리보기를 업데이트했어요.");
+  }
+
+  async function generate() {
+    if (isGenerating) return;
+    if (!prompt.trim()) {
+      setNotice("프롬프트를 입력해 주세요.");
+      return;
+    }
+    if (mode === "edit" && !referenceFile) {
+      setNotice("편집할 참조 이미지를 업로드해 주세요.");
+      return;
+    }
+    setIsGenerating(true);
+    setNotice("");
+    const form = new FormData();
+    form.set("prompt", prompt);
+    form.set("mode", mode);
+    form.set("ratio", aspectRatio);
+    form.set("quality", quality);
+    if (mode === "edit" && referenceFile) form.set("image", referenceFile);
+    try {
+      const response = await fetch("/api/generate", { method: "POST", body: form });
+      const data: { id?: string; error?: string } = await response.json();
+      if (!response.ok || !data.id) throw new Error(data.error ?? "이미지 생성에 실패했습니다.");
+      setResult({ id: data.id, prompt, ratio: aspectRatio, reference: mode === "edit" ? referenceFile : null });
+      setCompare(false);
+      setNotice("이미지를 생성해 개인 보관함에 저장했어요.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "요청 상태를 확인하지 못했습니다. Replicate 과금 내역을 확인하세요.");
+    } finally {
+      setIsGenerating(false);
+    }
   }
 
   return (
@@ -48,7 +87,7 @@ export function StudioPage() {
         </div>
         <div className="heading-note">
           <span className="note-icon"><Icon name="lock" size={17} /></span>
-          <span><strong>얼굴 정체성 보호</strong><small>보존 모델 연동 후 제공돼요</small></span>
+          <span><strong>참조 이미지 편집</strong><small>얼굴 동일성은 보장되지 않아요</small></span>
         </div>
       </div>
 
@@ -70,7 +109,7 @@ export function StudioPage() {
               role="tab"
               type="button"
             >
-              <Icon name="lock" size={16} /> 얼굴 고정 편집
+              <Icon name="image" size={16} /> 이미지 편집
             </button>
             <button
               aria-selected={mode === "create"}
@@ -87,15 +126,15 @@ export function StudioPage() {
             <section className="form-section reference-section">
               <div className="section-label">
                 <span>참조 이미지</span>
-                <span className="optional-label">얼굴 고정</span>
+                <span className="optional-label">업로드 필수</span>
               </div>
               <div className="reference-card">
                 <div className="reference-thumb">
                   <Image alt="참조 인물 미리보기" fill sizes="64px" src={referenceImage} unoptimized />
                 </div>
                 <div className="reference-copy">
-                  <strong>{referencePreview ? "새 참조 이미지" : "캐릭터 프로필"}</strong>
-                  <span><Icon name="lock" size={12} /> 모델 연동 후 적용</span>
+                  <strong>{referenceFile ? referenceFile.name : "이미지를 선택해 주세요"}</strong>
+                  <span>PNG, JPEG, WebP · 최대 900KB</span>
                 </div>
                 <button
                   aria-label="참조 이미지 업로드"
@@ -106,14 +145,14 @@ export function StudioPage() {
                   <Icon name="upload" size={16} />
                 </button>
                 <input
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   className="visually-hidden"
                   onChange={(event) => chooseFile(event.target.files?.[0])}
                   ref={uploadInput}
                   type="file"
                 />
               </div>
-              <p className="helper-text">참조 이미지는 브라우저에서 미리보기됩니다. AI 편집은 모델 연동 후 가능해요.</p>
+              <p className="helper-text">편집 시 참조 이미지가 Replicate로 전송됩니다. 얼굴 보존과 특정 영역 편집은 보장되지 않아요.</p>
             </section>
           )}
 
@@ -137,6 +176,7 @@ export function StudioPage() {
                   onClick={() => {
                     setSelectedExample(index);
                     setPrompt(example.prompt);
+                    setResult(null);
                   }}
                   type="button"
                 >
@@ -145,18 +185,6 @@ export function StudioPage() {
               ))}
             </div>
           </section>
-
-          {mode === "edit" && (
-            <section className="form-section">
-              <div className="section-label"><span>변경할 항목</span><span className="helper-inline">여러 개 선택 가능</span></div>
-              <div className="scope-chips">
-                <span className="scope-chip is-selected"><Icon name="check" size={13} /> 의상</span>
-                <span className="scope-chip is-selected"><Icon name="check" size={13} /> 배경</span>
-                <span className="scope-chip"><Icon name="sparkles" size={13} /> 조명</span>
-                <span className="scope-chip"><Icon name="image" size={13} /> 화풍</span>
-              </div>
-            </section>
-          )}
 
           <section className="form-section output-section">
             <div className="section-label"><span>출력 설정</span><span className="helper-inline">고해상도</span></div>
@@ -175,18 +203,34 @@ export function StudioPage() {
                 </button>
               ))}
             </div>
+            <div className="setting-label">품질</div>
+            <div className="quality-options" role="group" aria-label="이미지 품질">
+              {imageQualities.map((option) => (
+                <button
+                  aria-pressed={quality === option}
+                  className={quality === option ? "ratio-option is-active" : "ratio-option"}
+                  key={option}
+                  onClick={() => setQuality(option)}
+                  type="button"
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            <p className="helper-text">품질에 따라 Replicate 요금이 달라집니다.</p>
           </section>
 
           <button
             className="button-primary generate-button"
-            onClick={() => setNotice("이미지 생성 API가 아직 연결되지 않았어요. 모델 API 연동 후 이 버튼에서 생성 요청을 처리할 수 있습니다.")}
+            disabled={isGenerating || process.env.NODE_ENV !== "development"}
+            onClick={generate}
             type="button"
           >
             <Icon name="sparkles" size={17} />
-            {mode === "edit" ? "얼굴 고정 편집 시작" : "이미지 생성 시작"}
-            <span className="button-credit">연동 대기</span>
+            {isGenerating ? "생성 및 저장 중..." : mode === "edit" ? "이미지 편집 시작" : "이미지 생성 시작"}
+            <span className="button-credit">개발용</span>
           </button>
-          <p className="privacy-note"><Icon name="lock" size={13} /> 업로드 이미지는 현재 브라우저에서만 미리보기 돼요.</p>
+          <p className="privacy-note"><Icon name="lock" size={13} /> 개발 환경 전용 · 요청당 1장 · Replicate 유료 과금</p>
         </aside>
 
         <section className="canvas-column" aria-label="작업 캔버스">
@@ -195,58 +239,78 @@ export function StudioPage() {
               <div className="canvas-title">
                 <span className="canvas-live-dot" />
                 <strong>미리보기 캔버스</strong>
-                <span className="preview-tag">STITCH 예시</span>
+                <span className="preview-tag">{result ? "내 생성 이미지" : "STITCH 예시"}</span>
               </div>
               <div className="canvas-actions">
                 <button
                   aria-pressed={compare}
                   className={`toolbar-button${compare ? " is-active" : ""}`}
+                  disabled={Boolean(result) && (!result?.reference || result.reference !== referenceFile)}
                   onClick={() => setCompare((value) => !value)}
                   type="button"
                 >
                   <Icon name="layers" size={15} /> {compare ? "비교 보기" : "원본 비교"}
                 </button>
-                <button
-                  aria-label="미리보기 다운로드"
-                  className="icon-button canvas-download"
-                  onClick={() => setNotice("예시 이미지 다운로드는 보관함에서 이미지 카드를 선택해 이용할 수 있어요.")}
-                  type="button"
-                >
-                  <Icon name="download" size={16} />
-                </button>
+                {result ? (
+                  <a aria-label="생성 이미지 다운로드" className="icon-button canvas-download" download href={`/api/images/${result.id}`}>
+                    <Icon name="download" size={16} />
+                  </a>
+                ) : (
+                  <button aria-label="미리보기 다운로드" className="icon-button canvas-download" onClick={() => setNotice("예시 이미지는 보관함에서 다운로드할 수 있어요.")} type="button">
+                    <Icon name="download" size={16} />
+                  </button>
+                )}
                 <button aria-label="캔버스 추가 메뉴" className="icon-button canvas-more" onClick={() => setNotice("추가 캔버스 도구는 연동 후 제공됩니다.")} type="button">
                   <Icon name="more" size={17} />
                 </button>
               </div>
             </div>
 
-            <div className={`canvas-stage${compare ? " is-comparing" : ""}`}>
-              {compare && (
-                <div className="compare-panel">
-                  <Image alt="원본 참조 이미지" fill sizes="(max-width: 700px) 90vw, 35vw" src={referenceImage} unoptimized />
-                  <span className="image-caption"><Icon name="lock" size={12} /> 원본</span>
+            <div className={`canvas-stage${isGenerating ? " is-generating" : compare ? " is-comparing" : ""}`}>
+              {isGenerating ? (
+                <div className="canvas-loading" role="status">
+                  <span className="visually-hidden">이미지를 생성하고 저장하고 있습니다.</span>
+                  <div className="canvas-loading-circle" aria-hidden="true">
+                    <div className="canvas-loading-ring" />
+                    <span className="canvas-loading-letters">
+                      {Array.from("Generating", (letter, index) => (
+                        <span className="canvas-loading-letter" key={index} style={{ animationDelay: `${index * 0.1}s` }}>{letter}</span>
+                      ))}
+                    </span>
+                  </div>
+                  <p aria-hidden="true">이미지를 만들고 있어요</p>
                 </div>
+              ) : (
+                <>
+                  {compare && (
+                    <div className="compare-panel">
+                      <Image alt="원본 참조 이미지" fill sizes="(max-width: 700px) 90vw, 35vw" src={referenceImage} unoptimized />
+                      <span className="image-caption"><Icon name="lock" size={12} /> 원본</span>
+                    </div>
+                  )}
+                  <div className="result-panel">
+                    <Image
+                      alt={result ? "생성된 이미지" : `${activeExample.name} 예시 이미지`}
+                      className="canvas-artwork"
+                      fill
+                      priority
+                      sizes="(max-width: 700px) 90vw, 60vw"
+                      src={result ? `/api/images/${result.id}` : activeExample.image}
+                      unoptimized={Boolean(result)}
+                    />
+                    <span className="image-caption"><Icon name="sparkles" size={12} /> {result ? "내 생성 이미지" : `${activeExample.name} · 예시 이미지`}</span>
+                    {!result && <span className="canvas-watermark">PERSONACANVAS / PREVIEW</span>}
+                  </div>
+                </>
               )}
-              <div className="result-panel">
-                <Image
-                  alt={`${activeExample.name} 예시 이미지`}
-                  className="canvas-artwork"
-                  fill
-                  priority
-                  sizes="(max-width: 700px) 90vw, 60vw"
-                  src={activeExample.image}
-                />
-                <span className="image-caption"><Icon name="sparkles" size={12} /> {activeExample.name} · 예시 이미지</span>
-                <span className="canvas-watermark">PERSONACANVAS / PREVIEW</span>
-              </div>
             </div>
 
             <div className="canvas-meta">
               <div>
                 <span className="meta-label">PROMPT</span>
-                <p>{prompt || "프롬프트를 입력하면 이곳에 표시됩니다."}</p>
+                <p>{result?.prompt ?? (prompt || "프롬프트를 입력하면 이곳에 표시됩니다.")}</p>
               </div>
-              <span className="meta-ratio">{aspectRatio}</span>
+              <span className="meta-ratio">{result?.ratio ?? aspectRatio}</span>
             </div>
           </div>
 
@@ -264,6 +328,7 @@ export function StudioPage() {
                   onClick={() => {
                     setSelectedExample(index);
                     setPrompt(example.prompt);
+                    setResult(null);
                   }}
                   type="button"
                 >

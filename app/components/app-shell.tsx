@@ -7,9 +7,9 @@ import { AuthAccount, AuthError } from "./auth-account";
 import { Icon } from "./ui-icon";
 
 const navigation = [
-  { href: "/dashboard", label: "스튜디오", icon: "sparkles" as const },
-  { href: "/gallery", label: "내 보관함", icon: "grid" as const },
-  { href: "/billing", label: "요금제", icon: "wallet" as const },
+  { href: "/dashboard", label: "Stdio", icon: "sparkles" as const },
+  { href: "/gallery", label: "My Gallery", icon: "grid" as const },
+  { href: "/billing", label: "Price", icon: "wallet" as const },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -63,7 +63,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className="page-content">{children}</main>
       <footer className="app-footer">
         <span>PersonaCanvas</span>
-        <span>얼굴은 그대로, 스타일은 자유롭게.</span>
+        <span>아이디어를 자유로운 이미지로.</span>
       </footer>
     </div>
   );

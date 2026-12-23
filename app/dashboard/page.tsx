@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { isUnauthenticated } from "../../lib/supabase/auth-errors";
@@ -6,6 +7,7 @@ import { AppShell } from "../components/app-shell";
 import { StudioPage } from "../studio-page";
 
 async function ProtectedDashboard() {
+  await io();
   const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase.auth.getClaims();
   if (error && !isUnauthenticated(error)) {

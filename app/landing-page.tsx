@@ -70,7 +70,7 @@ const plans = [
     description: "크리에이터 및 브랜드 디자이너",
     price: 29_000,
     yearlyPrice: 278_400,
-    features: ["월 크레딧 플랜", "얼굴 고정 프로필", "고해상도 이미지 출력"],
+    features: ["월 크레딧 플랜", "참조 이미지 편집", "고해상도 이미지 출력"],
     featured: true,
   },
   {
@@ -78,13 +78,13 @@ const plans = [
     description: "SaaS 제품 연동 및 에이전시",
     price: 89_000,
     yearlyPrice: 854_400,
-    features: ["팀 크레딧 공유", "Ideogram API 연동 준비", "우선 생성 대기열"],
+    features: ["팀 크레딧 공유", "팀 API 연동 계획", "우선 생성 대기열"],
     featured: false,
   },
 ];
 
 export function LandingPage() {
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
   const [selectedVariant, setSelectedVariant] = useState(0);
   const [selectedSample, setSelectedSample] = useState<(typeof generatedSamples)[number] | null>(null);
   const [isYearly, setIsYearly] = useState(false);
@@ -123,7 +123,7 @@ export function LandingPage() {
           <a href="#pricing">요금제</a>
         </nav>
         <div className="landing-actions">
-          <AuthAccount />
+          {(user || isLoading) && <AuthAccount />}
           {!user && <StartLink className="button-primary landing-header-cta">시작하기</StartLink>}
         </div>
       </header>
@@ -135,11 +135,11 @@ export function LandingPage() {
             <div className="hero-top-copy">
               <div className="hero-badge">
                 <span className="hero-badge-icon"><Icon name="lock" size={14} /></span>
-                <span>AI 이미지 생성 · 얼굴 고정 편집</span>
+                <span>AI 이미지 생성 · 참조 이미지 편집</span>
                 <span className="hero-badge-separator">·</span>
                 <span className="hero-badge-preview">PREVIEW</span>
               </div>
-              <h1>얼굴은 그대로,<br /><span>세상의 모든 스타일로.</span></h1>
+              <h1>당신의 아이디어를,<br /><span>세상의 모든 스타일로.</span></h1>
             </div>
             <div className="hero-bottom-copy">
               <p className="hero-description">
@@ -147,7 +147,7 @@ export function LandingPage() {
                 인물 편집부터 제품 이미지까지 하나의 캔버스에서 시작할 수 있어요.
               </p>
               <p className="hero-integration-note">
-                <span /> Ideogram 생성 API 연동 예정
+                <span /> Ideogram 생성 · 편집 개발 테스트 중
               </p>
             </div>
           </div>
@@ -170,8 +170,8 @@ export function LandingPage() {
         <section className="landing-section face-lock-section" id="face-lock">
           <div className="landing-section-heading face-lock-heading">
             <div>
-              <span className="section-overline">FACE-LOCK EDITING</span>
-              <h2>얼굴은 그대로,<br className="mobile-break" /> 나머지는 전부 새롭게.</h2>
+              <span className="section-overline">REFERENCE IMAGE EDITING</span>
+              <h2>참조 이미지로,<br className="mobile-break" /> 새로운 장면을 만들어보세요.</h2>
               <p>참조 인물 사진으로 다양한 의상과 배경, 조명과 화풍을 구상해보세요.</p>
             </div>
             <div className="variant-switcher" role="group" aria-label="쇼케이스 스타일 선택">
@@ -198,7 +198,7 @@ export function LandingPage() {
               <div className="comparison-image">
                 <Image alt="Stitch 디자인의 원본 캐릭터 참조 예시" fill sizes="(max-width: 700px) 90vw, 35vw" src="/personacanvas/portrait.webp" />
                 <div className="face-lock-overlay">
-                  <span><Icon name="lock" size={14} /> 얼굴 특징 보존</span>
+                  <span><Icon name="image" size={14} /> 참조 이미지</span>
                   <span className="preview-label">예시 화면</span>
                 </div>
               </div>
@@ -245,7 +245,7 @@ export function LandingPage() {
             <div className="comparison-caption"><strong>{activeVariant.name} 스타일 16종 미리보기</strong><span>{activeVariant.prompt}</span></div>
             </article>
           </div>
-          <p className="sample-disclaimer"><Icon name="image" size={14} /> 화면의 이미지는 디자인 예시입니다. 실제 생성과 얼굴 보존은 모델 API 연동 후 제공됩니다.</p>
+          <p className="sample-disclaimer"><Icon name="image" size={14} /> 화면의 이미지는 디자인 예시입니다. 생성·편집은 개발 환경에서만 가능하며 얼굴 동일성은 보장되지 않습니다.</p>
         </section>
 
         {selectedSample && (
@@ -301,7 +301,7 @@ export function LandingPage() {
                 <div className="feature-card-copy">
                   <span className="feature-icon"><Icon name="image" size={17} /></span>
                   <h3>텍스트·포스터 정밀 생성</h3>
-                  <p>포스터와 그래픽 시안을 프롬프트로 구상하고, Ideogram API 연동을 준비하고 있어요.</p>
+                  <p>개발 환경에서 프롬프트로 포스터와 그래픽 시안을 생성할 수 있어요.</p>
                 </div>
               </article>
               <article className="feature-card">
@@ -312,20 +312,20 @@ export function LandingPage() {
                 <div className="feature-card-copy">
                   <span className="feature-icon"><Icon name="layers" size={17} /></span>
                   <h3>제품·배경 리터칭</h3>
-                  <p>제품과 인물 이미지의 배경, 분위기, 스타일을 조정하는 편집 흐름을 준비 중입니다.</p>
+                  <p>참조 이미지를 바탕으로 배경, 분위기, 스타일을 바꾸는 편집을 시험할 수 있어요.</p>
                 </div>
               </article>
               <article className="feature-card api-feature-card" id="api">
                 <div className="api-card-top">
                   <span className="api-feature-icon"><Icon name="zap" size={18} /></span>
-                  <span className="api-status">INTEGRATION PLANNED</span>
+                  <span className="api-status">DEVELOPMENT ONLY</span>
                 </div>
                 <span className="feature-number">03 / DEVELOPER</span>
-                <h3>Ideogram API 연동 예정</h3>
-                <p>API 키를 안전하게 서버에 보관하고, 대시보드에서 생성 요청을 처리하는 구조로 연결할 예정입니다.</p>
+                <h3>Ideogram 개발 연동</h3>
+                <p>서버에서 생성 요청을 처리하며 결과를 개인 보관함에 저장합니다. 운영 환경에서는 제공되지 않습니다.</p>
                 <div className="api-code-preview">
                   <span><i /> <i /> <i /></span>
-                  <code><em>POST</em> /api/images/generate<br /><b>provider</b>: <strong>ideogram</strong><br /><b>prompt</b>: <strong>your idea</strong></code>
+                  <code><em>POST</em> /api/generate<br /><b>provider</b>: <strong>ideogram</strong><br /><b>prompt</b>: <strong>your idea</strong></code>
                 </div>
                 <StartLink className="api-card-link">편집기 미리보기 <Icon name="arrow-up-right" size={15} /></StartLink>
               </article>
@@ -414,7 +414,7 @@ export function LandingPage() {
           <span className="brand-mark"><Icon name="sparkles" size={17} /></span>
           <span>persona<span className="brand-light">canvas</span></span>
         </Link>
-        <span className="landing-footer-copy">얼굴은 그대로, 스타일은 자유롭게.</span>
+        <span className="landing-footer-copy">아이디어를 자유로운 이미지로.</span>
         <div><a href="#pricing">요금제</a><StartLink className="">대시보드</StartLink></div>
         <span className="landing-copyright">© 2026 PersonaCanvas · UI 미리보기</span>
       </footer>
