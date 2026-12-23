@@ -105,7 +105,7 @@ export default function GalleryPage() {
                   <div className="artwork-image">
                     <Image alt={image.prompt} fill sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw" src={`/api/images/${image.id}`} unoptimized />
                     <span className="artwork-kind">{image.mode === "edit" ? "이미지 편집" : "새 이미지 생성"}</span>
-                    <a className="artwork-download" download href={`/api/images/${image.id}`} aria-label="생성 이미지 다운로드"><Icon name="download" size={16} /></a>
+                    <a className="artwork-download" download href={`/api/images/${image.id}?download=1`} aria-label="생성 이미지 다운로드"><Icon name="download" size={16} /></a>
                   </div>
                   <div className="artwork-info">
                     <div className="artwork-title-row"><h2>{image.mode === "edit" ? "편집 이미지" : "생성 이미지"}</h2><span>{image.created_at.slice(0, 10)}</span></div>

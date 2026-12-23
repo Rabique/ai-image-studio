@@ -252,7 +252,7 @@ export function StudioPage() {
                   <Icon name="layers" size={15} /> {compare ? "비교 보기" : "원본 비교"}
                 </button>
                 {result ? (
-                  <a aria-label="생성 이미지 다운로드" className="icon-button canvas-download" download href={`/api/images/${result.id}`}>
+                  <a aria-label="생성 이미지 다운로드" className="icon-button canvas-download" download href={`/api/images/${result.id}?download=1`}>
                     <Icon name="download" size={16} />
                   </a>
                 ) : (

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { imageQualities } from "../../../lib/image-generation";
+import { deleteR2Object, uploadR2Object, validateR2Configuration } from "../../../lib/r2";
 import { isUnauthenticated } from "../../../lib/supabase/auth-errors";
 import { getSupabaseServerClient } from "../../../lib/supabase/server";
 
@@ -53,6 +54,12 @@ export async function POST(request: Request) {
 
   const token = process.env.REPLICATE_API_TOKEN;
   if (!token) return reply("Replicate API 토큰이 설정되지 않았습니다.", 503);
+  try {
+    validateR2Configuration();
+  } catch (error) {
+    console.error("R2 configuration error:", error instanceof Error ? error.message : "unknown error");
+    return reply("이미지 저장소가 설정되지 않았습니다.", 503);
+  }
 
   let form: FormData;
   try {
@@ -146,15 +153,33 @@ export async function POST(request: Request) {
     if (!validImage(bytes, contentType)) throw new Error("Invalid output image");
     const id = randomUUID();
     const path = `${userId}/${id}.${extension}`;
-    const { error: uploadError } = await supabase.storage.from("generated-images").upload(path, bytes, { contentType });
-    if (uploadError) throw new Error(`Storage upload: ${uploadError.message}`);
-    const { error: insertError } = await supabase.from("generated_images").insert({
-      id, user_id: userId, storage_path: path, prompt: prompt.trim(), mode, aspect_ratio: ratio,
-    });
-    if (insertError) {
-      const { error: cleanupError } = await supabase.storage.from("generated-images").remove([path]);
-      if (cleanupError) console.error("Image cleanup failed:", cleanupError.message);
-      throw new Error(`Metadata insert: ${insertError.message}`);
+    try {
+      await uploadR2Object(path, bytes, contentType);
+    } catch (error) {
+      console.error("R2 upload failed; object may need cleanup:", path);
+      throw error;
+    }
+    try {
+      const { error: insertError, status: insertStatus } = await supabase.from("generated_images").insert({
+        id, user_id: userId, storage_path: path, prompt: prompt.trim(), mode, aspect_ratio: ratio,
+        storage_provider: "r2", provider_output_url: outputUrl.toString(), prediction_id: predictionId,
+        resolution: sizes[ratio], quality, content_type: contentType, size_bytes: bytes.length,
+      });
+      if (insertError) {
+        if ([400, 401, 403, 409, 422].includes(insertStatus)) {
+          try {
+            await deleteR2Object(path);
+          } catch (cleanupError) {
+            console.error("R2 image cleanup failed:", path, cleanupError instanceof Error ? cleanupError.message : "unknown error");
+          }
+        } else {
+          console.error("Metadata insert outcome uncertain; R2 object needs reconciliation:", path);
+        }
+        throw new Error(`Metadata insert: ${insertError.message}`);
+      }
+    } catch (error) {
+      console.error("R2 metadata operation failed:", path);
+      throw error;
     }
     return Response.json({ id }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
