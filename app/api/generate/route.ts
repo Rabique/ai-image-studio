@@ -12,6 +12,7 @@ const sizes: Record<string, string> = {
   "1:1": "1024x1024",
   "2:3": "1664x2496",
   "3:2": "2496x1664",
+  "9:16": "1440x2560",
   "16:9": "2560x1440",
 };
 const maxReferenceBytes = 900_000;

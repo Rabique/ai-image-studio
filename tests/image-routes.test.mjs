@@ -52,6 +52,7 @@ function generationFixture(
   const reservations = [];
   const recordedImages = [];
   const releases = [];
+  const predictionInputs = [];
   let replicateCalls = 0;
   const supabase = {
     auth: { getClaims: async () => ({ data: { claims: { sub: userId } }, error: null }) },
@@ -84,9 +85,10 @@ function generationFixture(
     "../../../lib/supabase/auth-errors": { isUnauthenticated: () => false },
     "../../../lib/supabase/server": { getSupabaseServerClient: async () => supabase },
   });
-  t.mock.method(globalThis, "fetch", async (url) => {
+  t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url.toString() === "https://api.replicate.com/v1/models/ideogram-ai/ideogram-4-6/predictions") {
       replicateCalls += 1;
+      predictionInputs.push(JSON.parse(options.body).input);
       if (predictionFailure) return Response.json({ detail: "failed" }, { status: 500 });
       return Response.json({ id: "prediction123", status: "succeeded", output: ["https://replicate.delivery/test.png"] });
     }
@@ -104,7 +106,7 @@ function generationFixture(
     headers: new Headers({ origin: new URL(requestUrl).origin, "content-length": "100" }),
     formData: async () => form,
   };
-  return { route, request, uploads, deletions, reservations, recordedImages, releases, replicateCalls: () => replicateCalls };
+  return { route, request, uploads, deletions, reservations, recordedImages, releases, predictionInputs, replicateCalls: () => replicateCalls };
 }
 
 test("generation atomically records image metadata and settles reserved credits", async (t) => {
@@ -122,6 +124,18 @@ test("generation atomically records image metadata and settles reserved credits"
   assert.equal(recordedImages[0][1].p_image.resolution, "1024x1024");
   assert.equal(recordedImages[0][1].p_image.size_bytes, 8);
   assert.deepEqual(releases, []);
+});
+
+test("generation sends and records the 9:16 portrait size", async (t) => {
+  useGenerationEnvironment(t);
+  const { route, request, predictionInputs, recordedImages } = generationFixture(t);
+  const form = await request.formData();
+  form.set("ratio", "9:16");
+  const response = await route.POST(request);
+  assert.equal(response.status, 200);
+  assert.equal(predictionInputs[0].size, "1440x2560");
+  assert.equal(recordedImages[0][1].p_image.aspect_ratio, "9:16");
+  assert.equal(recordedImages[0][1].p_image.resolution, "1440x2560");
 });
 
 test("production generation reserves credits and accepts the deployed origin", async (t) => {

@@ -103,14 +103,44 @@ test("dashboard balance does not show a fabricated value while loading or on err
   assert.doesNotMatch(failed, /0 크레딧/);
 });
 
-test("dashboard removes style previews but retains prompt presets", () => {
+test("dashboard removes style previews and preset labels but retains generation controls", () => {
   const { StudioPage } = loadStudio();
   const studio = renderToStaticMarkup(React.createElement(StudioPage));
-  assert.doesNotMatch(studio, /스타일 미리보기|recent-grid/);
-  assert.match(studio, /aria-label="프롬프트 예시"/);
-  assert.match(studio, /네온 서울/);
-  assert.match(studio, /파리 필름 화보/);
-  assert.match(studio, /보타닉 3D/);
+  assert.doesNotMatch(studio, /스타일 미리보기|recent-grid|네온 서울|파리 필름 화보|보타닉 3D|고해상도/);
+  assert.match(studio, /aria-label="이미지 품질"/);
+  assert.doesNotMatch(studio, /비 오는 밤 네온사인이 비치는 서울 골목/);
+  assert.match(studio, /0 \/ 500/);
+  assert.match(studio, /예시 이미지/);
+});
+
+test("dashboard offers the requested aspect ratios and quality choices", () => {
+  const { StudioPage } = loadStudio();
+  const studio = renderToStaticMarkup(React.createElement(StudioPage));
+  const ratios = studio.match(/<div class="ratio-options"[^>]*>.*?<\/div>/)?.[0];
+  const qualities = studio.match(/<div class="quality-options"[^>]*>.*?<\/div>/)?.[0];
+  assert.ok(ratios);
+  assert.ok(qualities);
+  assert.deepEqual([...ratios.matchAll(/>(1:1|9:16|16:9|2:3|3:2)<\/button>/g)].map((match) => match[1]), ["1:1", "9:16", "16:9"]);
+  assert.match(ratios, /aria-pressed="true"[^>]*>.*?9:16<\/button>/);
+  assert.deepEqual([...qualities.matchAll(/>(low|medium|high)<\/button>/g)].map((match) => match[1]), ["low", "medium", "high"]);
+});
+
+test("dashboard places the mode tabs beside the creation heading", () => {
+  const { StudioPage } = loadStudio();
+  const studio = renderToStaticMarkup(React.createElement(StudioPage));
+  const header = studio.match(/<div class="panel-title-row">.*?<div class="studio-balance">/)?.[0];
+  assert.ok(header);
+  assert.match(header, /이미지 만들기/);
+  assert.match(header, /role="tablist" aria-label="이미지 작업 모드"/);
+  assert.match(header, /aria-selected="true"[^>]*role="tab"[^>]*>.*?이미지 편집/);
+  assert.match(header, /aria-selected="false"[^>]*role="tab"[^>]*>.*?새 이미지 생성/);
+});
+
+test("dashboard removes the editing warning while retaining reference image upload", () => {
+  const { StudioPage } = loadStudio();
+  const studio = renderToStaticMarkup(React.createElement(StudioPage));
+  assert.doesNotMatch(studio, /편집 시 참조 이미지가 Replicate로 전송됩니다|얼굴 보존과 특정 영역 편집은 보장되지 않아요/);
+  assert.match(studio, /aria-label="참조 이미지 업로드"/);
 });
 
 function signedWebhookRequest(event, options = {}) {

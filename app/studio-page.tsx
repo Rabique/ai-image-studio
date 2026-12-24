@@ -6,11 +6,7 @@ import { imageQualities } from "../lib/image-generation";
 import { generationCreditCosts } from "../lib/billing/catalog";
 import { Icon } from "./components/ui-icon";
 
-const examples = [
-  { name: "네온 서울", image: "/personacanvas/neon-seoul.webp", prompt: "비 오는 밤 네온사인이 비치는 서울 골목, 시네마틱 조명" },
-  { name: "파리 필름 화보", image: "/personacanvas/paris-cafe.webp", prompt: "따스한 오후 햇살이 비치는 파리 카페 테라스" },
-  { name: "보타닉 3D", image: "/personacanvas/botanical-3d.webp", prompt: "신비로운 유리 온실, 보타닉 감성의 3D 일러스트" },
-];
+const exampleImage = "/personacanvas/neon-seoul.webp";
 
 type CreditSummary = {
   balance: number;
@@ -27,24 +23,23 @@ export function CreditBalance({ credits, loading, error, onRetry }: {
     <div className="studio-balance">
       <span>내 크레딧 잔액</span>
       {loading ? <strong role="status">확인 중...</strong>
-        : error ? <div role="alert"><p>{error}</p><button type="button" onClick={onRetry}>다시 확인</button></div>
-        : credits ? <div>
-          <div role="status">
+        : error ? <div className="studio-balance-error" role="alert"><p>{error}</p><button type="button" onClick={onRetry}>다시 확인</button></div>
+        : credits ? <>
+          <div className="studio-balance-values" role="status">
             <strong>{credits.balance.toLocaleString("ko-KR")} 크레딧</strong>
             <small>High 남은 횟수 {credits.high_remaining.toLocaleString("ko-KR")}회</small>
           </div>
           <button type="button" onClick={onRetry} aria-label="크레딧 잔액 새로고침">새로고침</button>
-        </div>
-        : <div role="alert"><p>크레딧 정보를 확인하지 못했습니다.</p><button type="button" onClick={onRetry}>다시 확인</button></div>}
+        </>
+        : <div className="studio-balance-error" role="alert"><p>크레딧 정보를 확인하지 못했습니다.</p><button type="button" onClick={onRetry}>다시 확인</button></div>}
     </div>
   );
 }
 
 export function StudioPage() {
   const [mode, setMode] = useState<"edit" | "create">("edit");
-  const [prompt, setPrompt] = useState(examples[0].prompt);
-  const [selectedExample, setSelectedExample] = useState(0);
-  const [aspectRatio, setAspectRatio] = useState("2:3");
+  const [prompt, setPrompt] = useState("");
+  const [aspectRatio, setAspectRatio] = useState("9:16");
   const [quality, setQuality] = useState<(typeof imageQualities)[number]>("low");
   const [compare, setCompare] = useState(false);
   const [referencePreview, setReferencePreview] = useState<string | null>(null);
@@ -89,7 +84,6 @@ export function StudioPage() {
     return () => window.clearTimeout(timer);
   }, [refreshCredits]);
 
-  const activeExample = examples[selectedExample];
   const referenceImage = referencePreview ?? "/personacanvas/portrait.webp";
   const creditCost = generationCreditCosts[quality];
   const cannotAfford = credits !== null && credits.balance < creditCost;
@@ -146,11 +140,6 @@ export function StudioPage() {
         <div>
           <div className="eyebrow"><span className="eyebrow-dot" /> CREATIVE WORKSPACE</div>
           <h1>오늘은 어떤 장면을 만들까요?</h1>
-          <p>프롬프트로 시작하거나, 참조 이미지의 스타일을 바꿔보세요.</p>
-        </div>
-        <div className="heading-note">
-          <span className="note-icon"><Icon name="lock" size={17} /></span>
-          <span><strong>참조 이미지 편집</strong><small>얼굴 동일성은 보장되지 않아요</small></span>
         </div>
       </div>
 
@@ -161,31 +150,30 @@ export function StudioPage() {
               <span className="panel-kicker">NEW CREATION</span>
               <h2>이미지 만들기</h2>
             </div>
+            <div className="mode-tabs" role="tablist" aria-label="이미지 작업 모드">
+              <button
+                aria-selected={mode === "edit"}
+                className={mode === "edit" ? "mode-tab is-active" : "mode-tab"}
+                onClick={() => setMode("edit")}
+                role="tab"
+                type="button"
+              >
+                <Icon name="image" size={16} /> 이미지 편집
+              </button>
+              <button
+                aria-selected={mode === "create"}
+                className={mode === "create" ? "mode-tab is-active" : "mode-tab"}
+                onClick={() => setMode("create")}
+                role="tab"
+                type="button"
+              >
+                <Icon name="sparkles" size={16} /> 새 이미지 생성
+              </button>
+            </div>
             <span className="panel-index">01</span>
           </div>
 
           <CreditBalance credits={credits} loading={creditsLoading} error={creditsError} onRetry={() => void refreshCredits()} />
-
-          <div className="mode-tabs" role="tablist" aria-label="이미지 작업 모드">
-            <button
-              aria-selected={mode === "edit"}
-              className={mode === "edit" ? "mode-tab is-active" : "mode-tab"}
-              onClick={() => setMode("edit")}
-              role="tab"
-              type="button"
-            >
-              <Icon name="image" size={16} /> 이미지 편집
-            </button>
-            <button
-              aria-selected={mode === "create"}
-              className={mode === "create" ? "mode-tab is-active" : "mode-tab"}
-              onClick={() => setMode("create")}
-              role="tab"
-              type="button"
-            >
-              <Icon name="sparkles" size={16} /> 새 이미지 생성
-            </button>
-          </div>
 
           {mode === "edit" && (
             <section className="form-section reference-section">
@@ -217,7 +205,6 @@ export function StudioPage() {
                   type="file"
                 />
               </div>
-              <p className="helper-text">편집 시 참조 이미지가 Replicate로 전송됩니다. 얼굴 보존과 특정 영역 편집은 보장되지 않아요.</p>
             </section>
           )}
 
@@ -226,38 +213,24 @@ export function StudioPage() {
               <label htmlFor="prompt">프롬프트</label>
               <span className="char-count">{prompt.length} / 500</span>
             </div>
-            <textarea
-              id="prompt"
-              maxLength={500}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder="만들고 싶은 이미지의 장면과 분위기를 적어주세요."
-              value={prompt}
-            />
-            <div className="preset-row" aria-label="프롬프트 예시">
-              {examples.map((example, index) => (
-                <button
-                  className={`preset-chip${selectedExample === index ? " is-selected" : ""}`}
-                  key={example.name}
-                  onClick={() => {
-                    setSelectedExample(index);
-                    setPrompt(example.prompt);
-                    setResult(null);
-                  }}
-                  type="button"
-                >
-                  {example.name}
-                </button>
-              ))}
+            <div className="prompt-input-frame">
+              <textarea
+                id="prompt"
+                maxLength={500}
+                onChange={(event) => setPrompt(event.target.value)}
+                placeholder="만들고 싶은 이미지의 장면과 분위기를 적어주세요."
+                value={prompt}
+              />
             </div>
           </section>
 
           <section className="form-section output-section">
-            <div className="section-label"><span>출력 설정</span><span className="helper-inline">고해상도</span></div>
+            <div className="section-label"><span>출력 설정</span></div>
             <div className="output-settings">
               <div>
                 <div className="setting-label">화면 비율</div>
                 <div className="ratio-options" role="group" aria-label="화면 비율">
-                  {["1:1", "2:3", "3:2", "16:9"].map((ratio) => (
+                  {["1:1", "9:16", "16:9"].map((ratio) => (
                     <button
                       aria-pressed={aspectRatio === ratio}
                       className={aspectRatio === ratio ? "ratio-option is-active" : "ratio-option"}
@@ -362,15 +335,15 @@ export function StudioPage() {
                   )}
                   <div className="result-panel">
                     <Image
-                      alt={result ? "생성된 이미지" : `${activeExample.name} 예시 이미지`}
+                      alt={result ? "생성된 이미지" : "서울 네온 거리 예시 이미지"}
                       className="canvas-artwork"
                       fill
                       priority
                       sizes="(max-width: 700px) 90vw, (max-width: 1300px) 94vw, 1240px"
-                      src={result ? `/api/images/${result.id}` : activeExample.image}
+                      src={result ? `/api/images/${result.id}` : exampleImage}
                       unoptimized={Boolean(result)}
                     />
-                    <span className="image-caption"><Icon name="sparkles" size={12} /> {result ? "내 생성 이미지" : `${activeExample.name} · 예시 이미지`}</span>
+                    <span className="image-caption"><Icon name="sparkles" size={12} /> {result ? "내 생성 이미지" : "예시 이미지"}</span>
                     {!result && <span className="canvas-watermark">PERSONACANVAS / PREVIEW</span>}
                   </div>
                 </>
