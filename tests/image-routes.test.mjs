@@ -26,10 +26,10 @@ function loadRoute(relativePath, mocks) {
   return mod.exports;
 }
 
-function useGenerationEnvironment(t) {
+function useGenerationEnvironment(t, nodeEnv = "development") {
   const previousNodeEnv = process.env.NODE_ENV;
   const previousToken = process.env.REPLICATE_API_TOKEN;
-  process.env.NODE_ENV = "development";
+  process.env.NODE_ENV = nodeEnv;
   process.env.REPLICATE_API_TOKEN = "test-token";
   t.after(() => {
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
@@ -39,10 +39,19 @@ function useGenerationEnvironment(t) {
   });
 }
 
-function generationFixture(t, insertResult = { error: null, status: 201 }) {
+function generationFixture(
+  t,
+  insertResult = { error: null, status: 201 },
+  quotaResult = { status: "reserved", id: "1" },
+  requestUrl = "http://localhost:3000/api/generate",
+  predictionFailure = false,
+) {
   const uploads = [];
   const deletions = [];
   const rows = [];
+  const reservations = [];
+  const finalizations = [];
+  let replicateCalls = 0;
   const supabase = {
     auth: { getClaims: async () => ({ data: { claims: { sub: userId } }, error: null }) },
     from: () => ({ insert: async (row) => { rows.push(row); return insertResult; } }),
@@ -50,6 +59,18 @@ function generationFixture(t, insertResult = { error: null, status: 201 }) {
   const route = loadRoute("app/api/generate/route.ts", {
     "node:crypto": { randomUUID: () => imageId },
     "../../../lib/image-generation": { imageQualities: ["low", "medium", "high"] },
+    "../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async (name, args) => {
+          if (name === "reserve_image_generation") {
+            reservations.push([name, args]);
+            return { data: quotaResult, error: null };
+          }
+          finalizations.push([name, args]);
+          return { data: true, error: null };
+        },
+      }),
+    },
     "../../../lib/r2": {
       validateR2Configuration: () => {},
       uploadR2Object: async (...args) => { uploads.push(args); },
@@ -60,6 +81,8 @@ function generationFixture(t, insertResult = { error: null, status: 201 }) {
   });
   t.mock.method(globalThis, "fetch", async (url) => {
     if (url.toString() === "https://api.replicate.com/v1/models/ideogram-ai/ideogram-4-6/predictions") {
+      replicateCalls += 1;
+      if (predictionFailure) return Response.json({ detail: "failed" }, { status: 500 });
       return Response.json({ id: "prediction123", status: "succeeded", output: ["https://replicate.delivery/test.png"] });
     }
     assert.equal(url.toString(), "https://replicate.delivery/test.png");
@@ -72,11 +95,11 @@ function generationFixture(t, insertResult = { error: null, status: 201 }) {
   form.set("ratio", "1:1");
   form.set("quality", "low");
   const request = {
-    url: "http://localhost:3000/api/generate",
-    headers: new Headers({ origin: "http://localhost:3000", "content-length": "100" }),
+    url: requestUrl,
+    headers: new Headers({ origin: new URL(requestUrl).origin, "content-length": "100" }),
     formData: async () => form,
   };
-  return { route, request, uploads, deletions, rows };
+  return { route, request, uploads, deletions, rows, reservations, finalizations, replicateCalls: () => replicateCalls };
 }
 
 test("generation uploads to R2 and records image metadata", async (t) => {
@@ -92,6 +115,60 @@ test("generation uploads to R2 and records image metadata", async (t) => {
   assert.equal(rows[0].prediction_id, "prediction123");
   assert.equal(rows[0].resolution, "1024x1024");
   assert.equal(rows[0].size_bytes, 8);
+});
+
+test("production generation counts successful requests and accepts the deployed origin", async (t) => {
+  useGenerationEnvironment(t, "production");
+  const { route, request, reservations, finalizations } = generationFixture(
+    t,
+    undefined,
+    { status: "reserved", id: "1" },
+    "https://www.ai-personacanvas.art/api/generate",
+  );
+  const response = await route.POST(request);
+  assert.equal(response.status, 200);
+  assert.deepEqual(reservations, [["reserve_image_generation", { p_user_id: userId }]]);
+  assert.deepEqual(finalizations, [["finish_image_generation", { p_attempt_id: "1", p_succeeded: true }]]);
+});
+
+test("generation stops before Replicate when the daily quota is exhausted", async (t) => {
+  useGenerationEnvironment(t, "production");
+  const { route, request, replicateCalls } = generationFixture(
+    t,
+    undefined,
+    { status: "user_limit" },
+    "https://www.ai-personacanvas.art/api/generate",
+  );
+  const response = await route.POST(request);
+  assert.equal(response.status, 429);
+  assert.equal(replicateCalls(), 0);
+});
+
+test("generation stops before Replicate when the global daily quota is exhausted", async (t) => {
+  useGenerationEnvironment(t, "production");
+  const { route, request, replicateCalls } = generationFixture(
+    t,
+    undefined,
+    { status: "global_limit" },
+    "https://www.ai-personacanvas.art/api/generate",
+  );
+  const response = await route.POST(request);
+  assert.equal(response.status, 429);
+  assert.equal(replicateCalls(), 0);
+});
+
+test("a failed Replicate request releases the reserved quota", async (t) => {
+  useGenerationEnvironment(t, "production");
+  const { route, request, finalizations } = generationFixture(
+    t,
+    undefined,
+    { status: "reserved", id: "1" },
+    "https://www.ai-personacanvas.art/api/generate",
+    true,
+  );
+  const response = await route.POST(request);
+  assert.equal(response.status, 502);
+  assert.deepEqual(finalizations, [["finish_image_generation", { p_attempt_id: "1", p_succeeded: false }]]);
 });
 
 test("generation deletes the object after a definite database rejection", async (t) => {

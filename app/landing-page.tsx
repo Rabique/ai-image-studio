@@ -147,7 +147,7 @@ export function LandingPage() {
                 인물 편집부터 제품 이미지까지 하나의 캔버스에서 시작할 수 있어요.
               </p>
               <p className="hero-integration-note">
-                <span /> Ideogram 생성 · 편집 개발 테스트 중
+                <span /> Ideogram 4.6 생성 · 편집 베타
               </p>
             </div>
           </div>
@@ -318,11 +318,11 @@ export function LandingPage() {
               <article className="feature-card api-feature-card" id="api">
                 <div className="api-card-top">
                   <span className="api-feature-icon"><Icon name="zap" size={18} /></span>
-                  <span className="api-status">DEVELOPMENT ONLY</span>
+                  <span className="api-status">BETA · LOGIN REQUIRED</span>
                 </div>
-                <span className="feature-number">03 / DEVELOPER</span>
-                <h3>Ideogram 개발 연동</h3>
-                <p>서버에서 생성 요청을 처리하며 결과를 개인 보관함에 저장합니다. 운영 환경에서는 제공되지 않습니다.</p>
+                <span className="feature-number">03 / GENERATE</span>
+                <h3>Ideogram 이미지 생성</h3>
+                <p>로그인 후 이미지를 생성하고 개인 보관함에 저장할 수 있습니다. 계정당 하루 5회까지 제공됩니다.</p>
                 <div className="api-code-preview">
                   <span><i /> <i /> <i /></span>
                   <code><em>POST</em> /api/generate<br /><b>provider</b>: <strong>ideogram</strong><br /><b>prompt</b>: <strong>your idea</strong></code>

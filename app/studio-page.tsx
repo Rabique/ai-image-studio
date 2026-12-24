@@ -222,15 +222,15 @@ export function StudioPage() {
 
           <button
             className="button-primary generate-button"
-            disabled={isGenerating || process.env.NODE_ENV !== "development"}
+            disabled={isGenerating}
             onClick={generate}
             type="button"
           >
             <Icon name="sparkles" size={17} />
             {isGenerating ? "생성 및 저장 중..." : mode === "edit" ? "이미지 편집 시작" : "이미지 생성 시작"}
-            <span className="button-credit">개발용</span>
+            <span className="button-credit">일 5회</span>
           </button>
-          <p className="privacy-note"><Icon name="lock" size={13} /> 개발 환경 전용 · 요청당 1장 · Replicate 유료 과금</p>
+          <p className="privacy-note"><Icon name="lock" size={13} /> 계정당 5회/일 · 전체 50회/일 · 실패는 한도 미차감 · 요청당 유료 과금</p>
         </aside>
 
         <section className="canvas-column" aria-label="작업 캔버스">
