@@ -16,7 +16,7 @@ npm run dev
 Migration은 파일 순서대로 적용하고 Supabase migration 이력에도 기록하세요. SQL Editor에서 직접 실행하면 이력이 자동으로 기록되지 않습니다.
 
 1. `.env.example`을 `.env.local`로 복사합니다. (PowerShell: `Copy-Item .env.example .env.local`)
-2. Supabase Dashboard의 `Project Settings > API Keys`에서 publishable key를 복사해 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`에 설정합니다. `service_role` 또는 secret key는 서버 전용 `SUPABASE_SERVICE_ROLE_KEY`에만 설정하고, `NEXT_PUBLIC_` 접두사를 붙이지 마세요.
+2. Supabase Dashboard의 `Project Settings > API Keys`에서 publishable key를 복사해 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`에 설정합니다. `service_role` 또는 secret key는 서버 전용 `SB_SECRET_KEY` 또는 `SUPABASE_SERVICE_ROLE_KEY`에 설정하고, `NEXT_PUBLIC_` 접두사를 붙이지 마세요. 둘 다 설정된 경우 `SUPABASE_SERVICE_ROLE_KEY`가 우선합니다.
 3. [users 테이블 migration](./supabase/migrations/20261222025857_create_users_table.sql)을 적용합니다. 이 migration은 Auth 사용자를 `public.users`에 자동 동기화하는 트리거와 사용자별 RLS 정책을 만듭니다.
 4. [이미지 저장소 migration](./supabase/migrations/20261222090543_create_generated_images.sql)을 적용합니다. 비공개 `generated-images` 버킷과 사용자별 접근 정책, 이미지 메타데이터 테이블을 생성합니다. 파일당 최대 크기는 20 MiB이며 PNG, JPEG, WebP를 허용합니다.
 5. Supabase Authentication에서 Google 및 Kakao 제공자를 설정하고, Redirect URL 허용 목록에 `http://localhost:3000/dashboard`와 배포 환경의 `/dashboard` URL을 추가합니다. 로그인 성공 후 해당 대시보드로 이동합니다.
@@ -27,7 +27,7 @@ Migration은 파일 순서대로 적용하고 Supabase migration 이력에도 �
 
    Migration 파일의 버전은 운영 Supabase 프로젝트의 이력과 일치합니다. 다른 프로젝트에 이전 버전의 migration이 적용되어 있다면 이력을 확인하고 별도로 조정하세요. 운영 DB에 이전 quota 함수가 없다면 생성하지 않아도 됩니다.
 
-8. 비공개 R2 버킷과 해당 버킷의 객체 읽기·쓰기 권한을 가진 API 자격 증명을 준비합니다. `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_ENDPOINT`, `REPLICATE_API_TOKEN`, `SUPABASE_SERVICE_ROLE_KEY`를 서버 전용 환경 변수로 설정하세요. Vercel 프로젝트의 Environment Variables에도 등록한 뒤 다시 배포해야 합니다. `R2_ENDPOINT`에는 Cloudflare에서 제공하는 HTTPS S3 API 계정 또는 해당 버킷 주소를 사용합니다. 서비스 역할 키, Replicate 토큰, R2 키를 브라우저에 노출하거나 Git에 올리지 마세요.
+8. 비공개 R2 버킷과 해당 버킷의 객체 읽기·쓰기 권한을 가진 API 자격 증명을 준비합니다. `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_ENDPOINT`, `REPLICATE_API_TOKEN`과 Supabase 서버 전용 키를 환경 변수로 설정하세요. Vercel 프로젝트의 Environment Variables에도 등록한 뒤 다시 배포해야 합니다. `R2_ENDPOINT`에는 Cloudflare에서 제공하는 HTTPS S3 API 계정 또는 해당 버킷 주소를 사용합니다. 서비스 역할 키, Replicate 토큰, R2 키를 브라우저에 노출하거나 Git에 올리지 마세요.
 
 전역 `AuthProvider`는 세션을 관리하고 로그인·로그아웃 상태를 모든 페이지에 제공합니다. 로그인 세션은 서버에서 확인할 수 있는 쿠키에 저장되며, 비로그인 사용자는 `/dashboard`에서 `/auth`로 이동합니다. 기존 브라우저 저장소 기반 세션은 이전되지 않으므로 다시 로그인해야 할 수 있습니다.
 
@@ -63,7 +63,7 @@ Upstash는 사용자별 분당 3회(슬라이딩 윈도)와 UTC 기준 하루 30
 
 ## 이미지 생성 및 편집
 
-`.env.local` 또는 배포 환경에 서버 전용 `REPLICATE_API_TOKEN`, `SUPABASE_SERVICE_ROLE_KEY`, Upstash 및 Polar 환경 변수를 설정하세요. 로그인 후 Ideogram 4.6으로 새 이미지를 생성하거나 참조 이미지를 편집할 수 있습니다. 대시보드는 DB의 현재 크레딧 잔액과 1회 생성 비용을 별도로 표시하고, 생성 요청 후 잔액을 다시 확인합니다. 결과 1장은 비공개 R2 버킷에, 메타데이터는 Supabase에 저장합니다. Low는 1, Medium은 2, High는 5크레딧을 사용합니다. 크레딧은 FIFO로 차감되며, 구독 크레딧은 결제 주기 종료 시 만료되고 단품 크레딧은 이월됩니다. 실패한 생성은 예약 크레딧을 복구합니다. 성공 이미지 메타데이터 기록과 크레딧 확정은 하나의 DB 트랜잭션에서 처리합니다.
+`.env.local` 또는 배포 환경에 서버 전용 `REPLICATE_API_TOKEN`, Supabase 서버 전용 키, Upstash 및 Polar 환경 변수를 설정하세요. 로그인 후 Ideogram 4.6으로 새 이미지를 생성하거나 참조 이미지를 편집할 수 있습니다. 대시보드는 DB의 현재 크레딧 잔액과 1회 생성 비용을 별도로 표시하고, 생성 요청 후 잔액을 다시 확인합니다. 결과 1장은 비공개 R2 버킷에, 메타데이터는 Supabase에 저장합니다. Low는 1, Medium은 2, High는 5크레딧을 사용합니다. 크레딧은 FIFO로 차감되며, 구독 크레딧은 결제 주기 종료 시 만료되고 단품 크레딧은 이월됩니다. 실패한 생성은 예약 크레딧을 복구합니다. 성공 이미지 메타데이터 기록과 크레딧 확정은 하나의 DB 트랜잭션에서 처리합니다.
 
 품질은 `low`(기본값), `medium`, `high` 중 선택합니다. Start와 Standard는 Low·Medium을, Premium과 Top-up은 High를 이용할 수 있으며 High는 각각 구독 주기 또는 Top-up 주문마다 최대 5회입니다. 개인 이미지는 소유권을 확인한 후 5분 동안 유효한 링크로 조회하며, 링크를 가진 사람은 만료 전까지 접근할 수 있습니다. 보관함에서 본인의 이미지를 영구 삭제할 수 있으며, 삭제하면 저장 파일과 DB 메타데이터가 제거됩니다. 파일은 삭제됐지만 DB 삭제에 실패한 경우 보관함에서 다시 삭제를 시도하세요. 기존 Supabase Storage 이미지도 조회·삭제할 수 있습니다. 운영 요청은 최대 5분까지 실행될 수 있으므로 Vercel 프로젝트의 함수 실행 시간 제한도 확인하세요.
 

@@ -95,9 +95,9 @@ let adminClient: ReturnType<typeof createClient<BillingDatabase>> | undefined;
 
 export function getSupabaseAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SB_SECRET_KEY;
   if (!url || !secretKey) {
-    throw new Error("Supabase URL and server-only service role key must be configured.");
+    throw new Error("Supabase URL and server-only SUPABASE_SERVICE_ROLE_KEY or SB_SECRET_KEY must be configured.");
   }
 
   adminClient ??= createClient<BillingDatabase>(url, secretKey, {

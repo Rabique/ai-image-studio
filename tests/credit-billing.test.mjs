@@ -36,6 +36,27 @@ function loadStudio() {
   });
 }
 
+test("Supabase admin accepts the Vercel secret key name and preserves explicit key precedence", (t) => {
+  const names = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SB_SECRET_KEY"];
+  const original = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const name of names) {
+      if (original[name] === undefined) delete process.env[name];
+      else process.env[name] = original[name];
+    }
+  });
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.test";
+  process.env.SB_SECRET_KEY = "vercel-secret";
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const calls = [];
+  const mocks = { "@supabase/supabase-js": { createClient: (...args) => { calls.push(args); return {}; } } };
+  loadModule("lib/supabase/admin.ts", mocks).getSupabaseAdminClient();
+  assert.equal(calls[0][1], "vercel-secret");
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "explicit-secret";
+  loadModule("lib/supabase/admin.ts", mocks).getSupabaseAdminClient();
+  assert.equal(calls[1][1], "explicit-secret");
+});
+
 test("dashboard shows the database balance separately from the generation cost", async () => {
   const calls = [];
   const api = loadModule("app/api/billing/credits/route.ts", {
