@@ -34,6 +34,8 @@ export default function GalleryPage() {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<{ userId: string; message: string } | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -77,6 +79,27 @@ export default function GalleryPage() {
     );
   }
 
+  async function deleteImage(imageId: string) {
+    if (!user || deletingId || !window.confirm("이미지를 영구 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.")) return;
+    const userId = user.id;
+    setDeletingId(imageId);
+    setDeleteError(null);
+    try {
+      const response = await fetch(`/api/images/${imageId}`, { method: "DELETE" });
+      if (!response.ok) throw new Error(await response.text());
+      setPersonal((current) => current?.userId === userId
+        ? { ...current, images: current.images.filter((image) => image.id !== imageId) }
+        : current);
+    } catch (error) {
+      console.error("Image deletion failed:", error);
+      setDeleteError({ userId, message: error instanceof Error && error.message
+        ? error.message
+        : "이미지를 삭제하지 못했습니다. 다시 시도해 주세요." });
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <AppShell>
       <div className="library-page">
@@ -93,6 +116,7 @@ export default function GalleryPage() {
 
         <section aria-label="내 생성 이미지" className="personal-gallery">
           <div className="recent-heading"><div><h2>내 생성 이미지</h2><p>로그인한 계정에 저장된 이미지입니다.</p></div></div>
+          {deleteError && deleteError.userId === user?.id && <p role="alert">{deleteError.message}</p>}
           {authLoading ? <p role="status">로그인 상태를 확인하고 있습니다.</p>
             : authError ? <p role="alert">로그인 상태를 확인하지 못했습니다.</p>
             : !user ? <p>개인 보관함을 보려면 <Link href="/auth">로그인</Link>해 주세요.</p>
@@ -105,6 +129,11 @@ export default function GalleryPage() {
                   <div className="artwork-image">
                     <Image alt={image.prompt} fill sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw" src={`/api/images/${image.id}`} unoptimized />
                     <span className="artwork-kind">{image.mode === "edit" ? "이미지 편집" : "새 이미지 생성"}</span>
+                    <button className="artwork-delete" type="button" disabled={deletingId !== null}
+                      onClick={() => void deleteImage(image.id)} aria-label="생성 이미지 삭제"
+                      title={deletingId === image.id ? "삭제 중" : "이미지 삭제"}>
+                      <Icon name="trash" size={16} />
+                    </button>
                     <a className="artwork-download" download href={`/api/images/${image.id}?download=1`} aria-label="생성 이미지 다운로드"><Icon name="download" size={16} /></a>
                   </div>
                   <div className="artwork-info">

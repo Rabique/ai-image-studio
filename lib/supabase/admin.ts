@@ -45,7 +45,14 @@ type GeneratedImageInput = {
 
 type BillingDatabase = {
   public: {
-    Tables: Record<string, never>;
+    Tables: {
+      generated_images: {
+        Row: { id: string; user_id: string; storage_path: string; storage_provider: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+    };
     Views: Record<string, never>;
     Functions: {
       reserve_generation_credits: {

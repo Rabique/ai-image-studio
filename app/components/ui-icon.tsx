@@ -16,6 +16,7 @@ type IconName =
   | "more"
   | "search"
   | "sparkles"
+  | "trash"
   | "upload"
   | "wallet"
   | "x"
@@ -84,6 +85,11 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z" />
       <path d="m19 14 1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14Z" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" />
     </>
   ),
   upload: (

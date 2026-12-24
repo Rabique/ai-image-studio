@@ -226,6 +226,7 @@ function lookupFixture(t, row, authenticated = true) {
   };
   const route = loadRoute("app/api/images/[id]/route.ts", {
     "../../../../lib/r2": { createR2ReadUrl: async (...args) => { signed.push(args); return "https://example.test/signed"; } },
+    "../../../../lib/supabase/admin": {},
     "../../../../lib/supabase/auth-errors": { isUnauthenticated: () => false },
     "../../../../lib/supabase/server": { getSupabaseServerClient: async () => supabase },
   });
@@ -270,4 +271,108 @@ test("existing Supabase images remain available", async (t) => {
   assert.equal(response.headers.get("content-disposition"), "attachment");
   assert.equal(await response.text(), "old");
   assert.deepEqual(signed, []);
+});
+
+function deletionFixture(t, options = {}) {
+  const events = [];
+  const lookup = {
+    select: () => lookup,
+    eq: (column, value) => { events.push(["lookup", column, value]); return lookup; },
+    maybeSingle: async () => ({ data: options.row === undefined ? { storage_provider: "r2", storage_path: imagePath } : options.row, error: null }),
+  };
+  const deletion = {
+    delete: () => { events.push(["metadata-delete"]); return deletion; },
+    eq: (column, value) => { events.push(["delete-filter", column, value]); return deletion; },
+    select: () => deletion,
+    maybeSingle: async () => ({ data: options.metadataError ? null : { id: imageId }, error: options.metadataError ?? null }),
+  };
+  const supabase = {
+    auth: { getClaims: async () => ({ data: options.unauthenticated ? null : { claims: { sub: userId } }, error: null }) },
+    from: () => lookup,
+  };
+  const admin = {
+    from: () => deletion,
+    storage: { from: (bucket) => ({
+      remove: async (keys) => {
+        events.push(["supabase-delete", bucket, keys]);
+        return { error: options.storageError ?? null };
+      },
+    }) },
+  };
+  const route = loadRoute("app/api/images/[id]/route.ts", {
+    "../../../../lib/r2": {
+      deleteR2Object: async (key) => {
+        events.push(["r2-delete", key]);
+        if (options.storageError) throw options.storageError;
+      },
+    },
+    "../../../../lib/supabase/admin": { getSupabaseAdminClient: () => {
+      if (options.configError) throw options.configError;
+      return admin;
+    } },
+    "../../../../lib/supabase/auth-errors": { isUnauthenticated: () => false },
+    "../../../../lib/supabase/server": { getSupabaseServerClient: async () => supabase },
+  });
+  t.mock.method(console, "error", () => {});
+  const request = new Request("https://example.test/api/images/" + imageId, {
+    method: "DELETE",
+    headers: { origin: options.origin ?? "https://example.test" },
+  });
+  return { route, events, request, context: { params: Promise.resolve({ id: imageId }) } };
+}
+
+test("owner can delete an R2 image and its metadata", async (t) => {
+  const { route, request, context, events } = deletionFixture(t);
+  assert.equal((await route.DELETE(request, context)).status, 204);
+  assert.deepEqual(events, [
+    ["lookup", "id", imageId], ["lookup", "user_id", userId],
+    ["r2-delete", imagePath], ["metadata-delete"],
+    ["delete-filter", "id", imageId], ["delete-filter", "user_id", userId],
+    ["delete-filter", "storage_path", imagePath], ["delete-filter", "storage_provider", "r2"],
+  ]);
+});
+
+test("image deletion rejects cross-origin and unauthenticated requests", async (t) => {
+  const crossOrigin = deletionFixture(t, { origin: "https://other.example" });
+  assert.equal((await crossOrigin.route.DELETE(crossOrigin.request, crossOrigin.context)).status, 403);
+  assert.deepEqual(crossOrigin.events, []);
+  const unauthenticated = deletionFixture(t, { unauthenticated: true });
+  assert.equal((await unauthenticated.route.DELETE(unauthenticated.request, unauthenticated.context)).status, 401);
+  assert.deepEqual(unauthenticated.events, []);
+});
+
+test("deletion cannot access another user's image or an invalid R2 path", async (t) => {
+  const unavailable = deletionFixture(t, { row: null });
+  assert.equal((await unavailable.route.DELETE(unavailable.request, unavailable.context)).status, 404);
+  assert.equal(unavailable.events.some(([event]) => event.endsWith("-delete")), false);
+  const invalidPath = deletionFixture(t, { row: { storage_provider: "r2", storage_path: `${userId}/../other.png` } });
+  assert.equal((await invalidPath.route.DELETE(invalidPath.request, invalidPath.context)).status, 500);
+  assert.equal(invalidPath.events.some(([event]) => event.endsWith("-delete")), false);
+});
+
+test("storage failure preserves metadata for retry", async (t) => {
+  const { route, request, context, events } = deletionFixture(t, { storageError: new Error("storage unavailable") });
+  assert.equal((await route.DELETE(request, context)).status, 503);
+  assert.equal(events.some(([event]) => event === "metadata-delete"), false);
+});
+
+test("missing admin configuration does not delete the storage object", async (t) => {
+  const { route, request, context, events } = deletionFixture(t, { configError: new Error("not configured") });
+  assert.equal((await route.DELETE(request, context)).status, 503);
+  assert.equal(events.some(([event]) => event.endsWith("-delete")), false);
+});
+
+test("metadata failure is reported after storage deletion", async (t) => {
+  const { route, request, context, events } = deletionFixture(t, { metadataError: new Error("database unavailable") });
+  const response = await route.DELETE(request, context);
+  assert.equal(response.status, 503);
+  assert.match(await response.text(), /다시 시도/);
+  assert.ok(events.findIndex(([event]) => event === "r2-delete") < events.findIndex(([event]) => event === "metadata-delete"));
+});
+
+test("owner can delete a legacy Supabase Storage image", async (t) => {
+  const { route, request, context, events } = deletionFixture(t, { row: { storage_provider: "supabase", storage_path: imagePath } });
+  assert.equal((await route.DELETE(request, context)).status, 204);
+  assert.ok(events.some((event) => JSON.stringify(event) === JSON.stringify(["supabase-delete", "generated-images", [imagePath]])));
+  assert.ok(events.some(([event]) => event === "metadata-delete"));
 });
