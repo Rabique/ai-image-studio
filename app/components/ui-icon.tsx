@@ -14,6 +14,7 @@ type IconName =
   | "lock"
   | "menu"
   | "more"
+  | "refresh"
   | "search"
   | "sparkles"
   | "trash"
@@ -75,6 +76,7 @@ const paths: Record<IconName, ReactNode> = {
       <circle cx="19" cy="12" r="1" />
     </>
   ),
+  refresh: <path d="M20 11a8 8 0 0 0-14-5L4 8m0-5v5h5M4 13a8 8 0 0 0 14 5l2-2m0 5v-5h-5" />,
   search: (
     <>
       <circle cx="11" cy="11" r="7" />

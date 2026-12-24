@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { imageQualities } from "../../../lib/image-generation";
+import { imageQualities, maxReferenceBytes } from "../../../lib/image-generation";
 import { deleteR2Object, uploadR2Object, validateR2Configuration } from "../../../lib/r2";
 import { isUnauthenticated } from "../../../lib/supabase/auth-errors";
 import { getSupabaseAdminClient } from "../../../lib/supabase/admin";
@@ -15,7 +15,6 @@ const sizes: Record<string, string> = {
   "9:16": "1440x2560",
   "16:9": "2560x1440",
 };
-const maxReferenceBytes = 900_000;
 const maxOutputBytes = 20 * 1024 * 1024;
 const fileTypes = new Map([
   ["image/png", "png"],

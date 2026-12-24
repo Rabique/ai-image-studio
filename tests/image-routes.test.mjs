@@ -59,7 +59,7 @@ function generationFixture(
   };
   const route = loadRoute("app/api/generate/route.ts", {
     "node:crypto": { randomUUID: () => imageId },
-    "../../../lib/image-generation": { imageQualities: ["low", "medium", "high"] },
+    "../../../lib/image-generation": { imageQualities: ["low", "medium", "high"], maxReferenceBytes: 900_000 },
     "../../../lib/upstash/rate-limit": { checkGenerationRateLimit: async () => rateLimitResult },
     "../../../lib/supabase/admin": {
       getSupabaseAdminClient: () => ({
@@ -136,6 +136,25 @@ test("generation sends and records the 9:16 portrait size", async (t) => {
   assert.equal(predictionInputs[0].size, "1440x2560");
   assert.equal(recordedImages[0][1].p_image.aspect_ratio, "9:16");
   assert.equal(recordedImages[0][1].p_image.resolution, "1440x2560");
+});
+
+test("generation accepts reference images up to 900KB and rejects larger inputs", async (t) => {
+  useGenerationEnvironment(t);
+  const { route, request, predictionInputs, replicateCalls } = generationFixture(t);
+  const form = await request.formData();
+  const bytes = new Uint8Array(900_001);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  form.set("mode", "edit");
+  form.set("image", new File([bytes.subarray(0, 900_000)], "reference.png", { type: "image/png" }));
+  request.headers.set("content-length", "900500");
+  assert.equal((await route.POST(request)).status, 200);
+  assert.match(predictionInputs[0].images[0], /^data:image\/png;base64,/);
+
+  form.set("image", new File([bytes], "reference.png", { type: "image/png" }));
+  assert.equal((await route.POST(request)).status, 400);
+  assert.equal(replicateCalls(), 1);
+  request.headers.set("content-length", "930001");
+  assert.equal((await route.POST(request)).status, 413);
 });
 
 test("production generation reserves credits and accepts the deployed origin", async (t) => {

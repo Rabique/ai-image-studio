@@ -32,7 +32,8 @@ function loadStudio() {
     "next/image": () => null,
     "../lib/image-generation": { imageQualities: ["low", "medium", "high"] },
     "../lib/billing/catalog": { generationCreditCosts: { low: 1, medium: 2, high: 5 } },
-    "./components/ui-icon": { Icon: () => null },
+    "../lib/reference-image": { prepareReferenceImage: async (file) => file },
+    "./components/ui-icon": loadModule("app/components/ui-icon.tsx", {}),
   });
 }
 
@@ -81,11 +82,26 @@ test("dashboard shows the database balance separately from the generation cost",
   const balance = renderToStaticMarkup(React.createElement(CreditBalance, {
     credits: await response.json(), loading: false, error: "", onRetry: () => {},
   }));
-  assert.match(balance, /100 크레딧/);
-  assert.match(balance, /High 남은 횟수 10회/);
-  assert.match(balance, /크레딧 잔액 새로고침/);
+  assert.match(balance, /<span>Credit<\/span>/);
+  assert.match(balance, /<strong class="studio-balance-number">100<\/strong><small>high <span class="studio-balance-number">10<\/span><\/small>/);
+  assert.doesNotMatch(balance, /남은 횟수/);
+  assert.match(balance, /<button[^>]*aria-label="크레딧 잔액 새로고침"[^>]*><svg[^>]*aria-hidden="true"/);
   const studio = renderToStaticMarkup(React.createElement(StudioPage));
   assert.match(studio, /1회 비용 1 크레딧/);
+  assert.match(studio, /class="button-primary generate-button is-edit"[^>]*>.*?<span class="generate-button-label">이미지 편집 시작<\/span>/);
+});
+
+test("dashboard refresh button invokes the credit refresh callback", () => {
+  const { CreditBalance } = loadStudio();
+  let retries = 0;
+  const component = CreditBalance({
+    credits: { balance: 95, high_remaining: 10 }, loading: false, error: "", onRetry: () => { retries++; },
+  });
+  const success = component.props.children[1];
+  const refresh = success.props.children[1];
+  assert.equal(refresh.type, "button");
+  refresh.props.onClick();
+  assert.equal(retries, 1);
 });
 
 test("dashboard balance does not show a fabricated value while loading or on error", () => {
@@ -94,13 +110,13 @@ test("dashboard balance does not show a fabricated value while loading or on err
     credits: null, loading: true, error: "", onRetry: () => {},
   }));
   assert.match(loading, /확인 중/);
-  assert.doesNotMatch(loading, /0 크레딧/);
+  assert.doesNotMatch(loading, /<strong[^>]*>0<\/strong>/);
   const failed = renderToStaticMarkup(React.createElement(CreditBalance, {
     credits: null, loading: false, error: "조회 실패", onRetry: () => {},
   }));
   assert.match(failed, /조회 실패/);
   assert.match(failed, /다시 확인/);
-  assert.doesNotMatch(failed, /0 크레딧/);
+  assert.doesNotMatch(failed, /<strong[^>]*>0<\/strong>/);
 });
 
 test("dashboard removes style previews and preset labels but retains generation controls", () => {
@@ -121,15 +137,19 @@ test("dashboard offers the requested aspect ratios and quality choices", () => {
   assert.ok(ratios);
   assert.ok(qualities);
   assert.deepEqual([...ratios.matchAll(/>(1:1|9:16|16:9|2:3|3:2)<\/button>/g)].map((match) => match[1]), ["1:1", "9:16", "16:9"]);
+  assert.equal((ratios.match(/<button[^>]*>[^<]+<\/button>/g) ?? []).length, 3);
   assert.match(ratios, /aria-pressed="true"[^>]*>.*?9:16<\/button>/);
   assert.deepEqual([...qualities.matchAll(/>(low|medium|high)<\/button>/g)].map((match) => match[1]), ["low", "medium", "high"]);
+  assert.match(studio, /<span class="credit-cost-bracket">\[<\/span> Low 1 · Medium 2 · High 5 크레딧 <span class="credit-cost-bracket">\]<\/span>/);
 });
 
 test("dashboard places the mode tabs beside the creation heading", () => {
   const { StudioPage } = loadStudio();
   const studio = renderToStaticMarkup(React.createElement(StudioPage));
+  assert.match(studio, /<div class="panel-header"><div class="panel-title-row">.*?<div class="studio-balance">/);
   const header = studio.match(/<div class="panel-title-row">.*?<div class="studio-balance">/)?.[0];
   assert.ok(header);
+  assert.doesNotMatch(header, /NEW CREATION|class="panel-index"/);
   assert.match(header, /이미지 만들기/);
   assert.match(header, /role="tablist" aria-label="이미지 작업 모드"/);
   assert.match(header, /aria-selected="true"[^>]*role="tab"[^>]*>.*?이미지 편집/);

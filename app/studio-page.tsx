@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { imageQualities } from "../lib/image-generation";
 import { generationCreditCosts } from "../lib/billing/catalog";
+import { prepareReferenceImage } from "../lib/reference-image";
 import { Icon } from "./components/ui-icon";
 
 const exampleImage = "/personacanvas/neon-seoul.webp";
@@ -21,15 +22,17 @@ export function CreditBalance({ credits, loading, error, onRetry }: {
 }) {
   return (
     <div className="studio-balance">
-      <span>내 크레딧 잔액</span>
+      <span>Credit</span>
       {loading ? <strong role="status">확인 중...</strong>
         : error ? <div className="studio-balance-error" role="alert"><p>{error}</p><button type="button" onClick={onRetry}>다시 확인</button></div>
         : credits ? <>
           <div className="studio-balance-values" role="status">
-            <strong>{credits.balance.toLocaleString("ko-KR")} 크레딧</strong>
-            <small>High 남은 횟수 {credits.high_remaining.toLocaleString("ko-KR")}회</small>
+            <strong className="studio-balance-number">{credits.balance.toLocaleString("ko-KR")}</strong>
+            <small>high <span className="studio-balance-number">{credits.high_remaining.toLocaleString("ko-KR")}</span></small>
           </div>
-          <button type="button" onClick={onRetry} aria-label="크레딧 잔액 새로고침">새로고침</button>
+          <button className="studio-balance-refresh" type="button" onClick={onRetry} aria-label="크레딧 잔액 새로고침" title="크레딧 잔액 새로고침">
+            <Icon name="refresh" size={20} />
+          </button>
         </>
         : <div className="studio-balance-error" role="alert"><p>크레딧 정보를 확인하지 못했습니다.</p><button type="button" onClick={onRetry}>다시 확인</button></div>}
     </div>
@@ -44,6 +47,7 @@ export function StudioPage() {
   const [compare, setCompare] = useState(false);
   const [referencePreview, setReferencePreview] = useState<string | null>(null);
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
+  const [isPreparingReference, setIsPreparingReference] = useState(false);
   const [result, setResult] = useState<{ id: string; prompt: string; ratio: string; reference: File | null } | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [notice, setNotice] = useState("");
@@ -51,6 +55,7 @@ export function StudioPage() {
   const [creditsLoading, setCreditsLoading] = useState(true);
   const [creditsError, setCreditsError] = useState("");
   const uploadInput = useRef<HTMLInputElement>(null);
+  const referenceSelection = useRef(0);
 
   const refreshCredits = useCallback(async () => {
     setCreditsLoading(true);
@@ -79,6 +84,8 @@ export function StudioPage() {
     return () => URL.revokeObjectURL(referencePreview);
   }, [referencePreview]);
 
+  useEffect(() => () => { referenceSelection.current++; }, []);
+
   useEffect(() => {
     const timer = window.setTimeout(() => void refreshCredits(), 0);
     return () => window.clearTimeout(timer);
@@ -89,20 +96,34 @@ export function StudioPage() {
   const cannotAfford = credits !== null && credits.balance < creditCost;
   const highUnavailable = quality === "high" && credits !== null && credits.high_remaining === 0;
 
-  function chooseFile(file?: File) {
+  async function chooseFile(file?: File) {
     if (!file) return;
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 900_000 || file.size === 0) {
-      setNotice("900KB 이하의 PNG, JPEG 또는 WebP 파일을 선택해 주세요.");
-      return;
-    }
-    setReferenceFile(file);
-    setReferencePreview(URL.createObjectURL(file));
+    const selection = ++referenceSelection.current;
+    setReferenceFile(null);
+    setReferencePreview(null);
     setCompare(false);
-    setNotice("참조 이미지 미리보기를 업데이트했어요.");
+    setIsPreparingReference(true);
+    setNotice("");
+    try {
+      const prepared = await prepareReferenceImage(file);
+      if (selection !== referenceSelection.current) return;
+      setReferenceFile(prepared);
+      setReferencePreview(URL.createObjectURL(prepared));
+      setNotice(prepared === file ? "참조 이미지 미리보기를 업데이트했어요." : "참조 이미지를 900KB 이하로 압축했어요.");
+    } catch (error) {
+      if (selection !== referenceSelection.current) return;
+      setNotice(error instanceof Error ? error.message : "이미지를 처리하지 못했습니다. 다른 이미지를 선택해 주세요.");
+    } finally {
+      if (selection === referenceSelection.current) setIsPreparingReference(false);
+    }
   }
 
   async function generate() {
     if (isGenerating) return;
+    if (mode === "edit" && isPreparingReference) {
+      setNotice("참조 이미지 처리가 끝날 때까지 기다려 주세요.");
+      return;
+    }
     if (!prompt.trim()) {
       setNotice("프롬프트를 입력해 주세요.");
       return;
@@ -145,35 +166,34 @@ export function StudioPage() {
 
       <div className="workspace-grid">
         <aside className="control-panel">
-          <div className="panel-title-row">
-            <div>
-              <span className="panel-kicker">NEW CREATION</span>
-              <h2>이미지 만들기</h2>
+          <div className="panel-header">
+            <div className="panel-title-row">
+              <div>
+                <h2>이미지 만들기</h2>
+              </div>
+              <div className="mode-tabs" role="tablist" aria-label="이미지 작업 모드">
+                <button
+                  aria-selected={mode === "edit"}
+                  className={mode === "edit" ? "mode-tab is-active" : "mode-tab"}
+                  onClick={() => setMode("edit")}
+                  role="tab"
+                  type="button"
+                >
+                  <Icon name="image" size={16} /> 이미지 편집
+                </button>
+                <button
+                  aria-selected={mode === "create"}
+                  className={mode === "create" ? "mode-tab is-active" : "mode-tab"}
+                  onClick={() => setMode("create")}
+                  role="tab"
+                  type="button"
+                >
+                  <Icon name="sparkles" size={16} /> 새 이미지 생성
+                </button>
+              </div>
             </div>
-            <div className="mode-tabs" role="tablist" aria-label="이미지 작업 모드">
-              <button
-                aria-selected={mode === "edit"}
-                className={mode === "edit" ? "mode-tab is-active" : "mode-tab"}
-                onClick={() => setMode("edit")}
-                role="tab"
-                type="button"
-              >
-                <Icon name="image" size={16} /> 이미지 편집
-              </button>
-              <button
-                aria-selected={mode === "create"}
-                className={mode === "create" ? "mode-tab is-active" : "mode-tab"}
-                onClick={() => setMode("create")}
-                role="tab"
-                type="button"
-              >
-                <Icon name="sparkles" size={16} /> 새 이미지 생성
-              </button>
-            </div>
-            <span className="panel-index">01</span>
+            <CreditBalance credits={credits} loading={creditsLoading} error={creditsError} onRetry={() => void refreshCredits()} />
           </div>
-
-          <CreditBalance credits={credits} loading={creditsLoading} error={creditsError} onRetry={() => void refreshCredits()} />
 
           {mode === "edit" && (
             <section className="form-section reference-section">
@@ -186,8 +206,8 @@ export function StudioPage() {
                   <Image alt="참조 인물 미리보기" fill sizes="64px" src={referenceImage} unoptimized />
                 </div>
                 <div className="reference-copy">
-                  <strong>{referenceFile ? referenceFile.name : "이미지를 선택해 주세요"}</strong>
-                  <span>PNG, JPEG, WebP · 최대 900KB</span>
+                  <strong>{isPreparingReference ? "이미지 처리 중..." : referenceFile ? referenceFile.name : "이미지를 선택해 주세요"}</strong>
+                  <span>PNG, JPEG, WebP · 최대 10MB · 900KB 초과 시 자동 압축</span>
                 </div>
                 <button
                   aria-label="참조 이미지 업로드"
@@ -200,7 +220,11 @@ export function StudioPage() {
                 <input
                   accept="image/png,image/jpeg,image/webp"
                   className="visually-hidden"
-                  onChange={(event) => chooseFile(event.target.files?.[0])}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    void chooseFile(file);
+                  }}
                   ref={uploadInput}
                   type="file"
                 />
@@ -238,7 +262,6 @@ export function StudioPage() {
                       onClick={() => setAspectRatio(ratio)}
                       type="button"
                     >
-                      <span className={`ratio-icon ratio-${ratio.replace(":", "-")}`} />
                       {ratio}
                     </button>
                   ))}
@@ -262,17 +285,17 @@ export function StudioPage() {
                 </div>
               </div>
             </div>
-            <p className="helper-text">Low {generationCreditCosts.low} · Medium {generationCreditCosts.medium} · High {generationCreditCosts.high} 크레딧</p>
+            <p className="helper-text"><span className="credit-cost-bracket">[</span> Low {generationCreditCosts.low} · Medium {generationCreditCosts.medium} · High {generationCreditCosts.high} 크레딧 <span className="credit-cost-bracket">]</span></p>
           </section>
 
           <button
-            className="button-primary generate-button"
-            disabled={isGenerating || creditsLoading || Boolean(creditsError) || credits === null || cannotAfford || highUnavailable}
+            className={`button-primary generate-button${mode === "edit" ? " is-edit" : ""}`}
+            disabled={isGenerating || (mode === "edit" && isPreparingReference) || creditsLoading || Boolean(creditsError) || credits === null || cannotAfford || highUnavailable}
             onClick={generate}
             type="button"
           >
             <Icon name="sparkles" size={17} />
-            {isGenerating ? "생성 및 저장 중..." : mode === "edit" ? "이미지 편집 시작" : "이미지 생성 시작"}
+            <span className="generate-button-label">{isGenerating ? "생성 및 저장 중..." : mode === "edit" ? "이미지 편집 시작" : "이미지 생성 시작"}</span>
             <span className="button-credit">1회 비용 {creditCost} 크레딧</span>
           </button>
           <p className="privacy-note"><Icon name="lock" size={13} /> 분당 3회 · UTC 하루 30회 요청 시도 제한 · 실패 시 크레딧은 차감되지 않습니다.</p>
