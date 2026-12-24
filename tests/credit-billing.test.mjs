@@ -4,6 +4,8 @@ import Module from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { Webhook } from "standardwebhooks";
 
@@ -14,7 +16,7 @@ function loadModule(relativePath, mocks) {
   const filename = path.resolve(dirname, "..", relativePath);
   const source = fs.readFileSync(filename, "utf8");
   const code = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const mod = new Module(filename);
   mod.filename = filename;
@@ -24,6 +26,61 @@ function loadModule(relativePath, mocks) {
   mod._compile(code, filename);
   return mod.exports;
 }
+
+function loadStudio() {
+  return loadModule("app/studio-page.tsx", {
+    "next/image": () => null,
+    "../lib/image-generation": { imageQualities: ["low", "medium", "high"] },
+    "../lib/billing/catalog": { generationCreditCosts: { low: 1, medium: 2, high: 5 } },
+    "./components/ui-icon": { Icon: () => null },
+  });
+}
+
+test("dashboard shows the database balance separately from the generation cost", async () => {
+  const calls = [];
+  const api = loadModule("app/api/billing/credits/route.ts", {
+    "../../../../lib/billing/request": {
+      getBillingUser: async () => ({ userId: "user-123" }),
+      isBillingResponse: () => false,
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async (...args) => {
+          calls.push(args);
+          return { data: { balance: 100, high_remaining: 10 }, error: null };
+        },
+      }),
+    },
+  });
+  const response = await api.GET();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(calls, [["get_billing_summary", { p_user_id: "user-123" }]]);
+  const { CreditBalance, StudioPage } = loadStudio();
+  const balance = renderToStaticMarkup(React.createElement(CreditBalance, {
+    credits: await response.json(), loading: false, error: "", onRetry: () => {},
+  }));
+  assert.match(balance, /100 크레딧/);
+  assert.match(balance, /High 남은 횟수 10회/);
+  assert.match(balance, /크레딧 잔액 새로고침/);
+  const studio = renderToStaticMarkup(React.createElement(StudioPage));
+  assert.match(studio, /1회 비용 1 크레딧/);
+});
+
+test("dashboard balance does not show a fabricated value while loading or on error", () => {
+  const { CreditBalance } = loadStudio();
+  const loading = renderToStaticMarkup(React.createElement(CreditBalance, {
+    credits: null, loading: true, error: "", onRetry: () => {},
+  }));
+  assert.match(loading, /확인 중/);
+  assert.doesNotMatch(loading, /0 크레딧/);
+  const failed = renderToStaticMarkup(React.createElement(CreditBalance, {
+    credits: null, loading: false, error: "조회 실패", onRetry: () => {},
+  }));
+  assert.match(failed, /조회 실패/);
+  assert.match(failed, /다시 확인/);
+  assert.doesNotMatch(failed, /0 크레딧/);
+});
 
 function signedWebhookRequest(event, options = {}) {
   const id = "evt_test_123";

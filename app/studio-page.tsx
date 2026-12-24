@@ -17,6 +17,29 @@ type CreditSummary = {
   high_remaining: number;
 };
 
+export function CreditBalance({ credits, loading, error, onRetry }: {
+  credits: CreditSummary | null;
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="studio-balance">
+      <span>내 크레딧 잔액</span>
+      {loading ? <strong role="status">확인 중...</strong>
+        : error ? <div role="alert"><p>{error}</p><button type="button" onClick={onRetry}>다시 확인</button></div>
+        : credits ? <div>
+          <div role="status">
+            <strong>{credits.balance.toLocaleString("ko-KR")} 크레딧</strong>
+            <small>High 남은 횟수 {credits.high_remaining.toLocaleString("ko-KR")}회</small>
+          </div>
+          <button type="button" onClick={onRetry} aria-label="크레딧 잔액 새로고침">새로고침</button>
+        </div>
+        : <div role="alert"><p>크레딧 정보를 확인하지 못했습니다.</p><button type="button" onClick={onRetry}>다시 확인</button></div>}
+    </div>
+  );
+}
+
 export function StudioPage() {
   const [mode, setMode] = useState<"edit" | "create">("edit");
   const [prompt, setPrompt] = useState(examples[0].prompt);
@@ -35,14 +58,22 @@ export function StudioPage() {
   const uploadInput = useRef<HTMLInputElement>(null);
 
   const refreshCredits = useCallback(async () => {
+    setCreditsLoading(true);
     try {
       const response = await fetch("/api/billing/credits", { cache: "no-store" });
-      const data = await response.json() as CreditSummary & { error?: string };
-      if (!response.ok) throw new Error(data.error ?? "크레딧 정보를 불러오지 못했습니다.");
-      setCredits(data);
+      const data = await response.json() as { balance?: unknown; high_remaining?: unknown; error?: unknown } | null;
+      if (!response.ok) {
+        throw new Error(typeof data?.error === "string" && data.error ? data.error : "크레딧 정보를 불러오지 못했습니다.");
+      }
+      if (typeof data?.balance !== "number" || !Number.isSafeInteger(data.balance) || data.balance < 0 ||
+          typeof data.high_remaining !== "number" || !Number.isSafeInteger(data.high_remaining) || data.high_remaining < 0) {
+        throw new Error("크레딧 정보를 확인하지 못했습니다. 다시 시도해 주세요.");
+      }
+      setCredits({ balance: data.balance, high_remaining: data.high_remaining });
       setCreditsError("");
     } catch (error) {
-      setCreditsError(error instanceof Error ? error.message : "크레딧 정보를 불러오지 못했습니다.");
+      setCredits(null);
+      setCreditsError(error instanceof Error && error.message ? error.message : "크레딧 정보를 불러오지 못했습니다.");
     } finally {
       setCreditsLoading(false);
     }
@@ -132,6 +163,8 @@ export function StudioPage() {
             </div>
             <span className="panel-index">01</span>
           </div>
+
+          <CreditBalance credits={credits} loading={creditsLoading} error={creditsError} onRetry={() => void refreshCredits()} />
 
           <div className="mode-tabs" role="tablist" aria-label="이미지 작업 모드">
             <button
@@ -250,21 +283,18 @@ export function StudioPage() {
                 </button>
               ))}
             </div>
-            <p className="helper-text">
-              {creditsLoading ? "크레딧 잔액을 확인하고 있습니다." : creditsError || `잔액 ${credits?.balance ?? 0} 크레딧 · High 남은 횟수 ${credits?.high_remaining ?? 0}회`}
-            </p>
             <p className="helper-text">Low {generationCreditCosts.low} · Medium {generationCreditCosts.medium} · High {generationCreditCosts.high} 크레딧</p>
           </section>
 
           <button
             className="button-primary generate-button"
-            disabled={isGenerating || creditsLoading || Boolean(creditsError) || cannotAfford || highUnavailable}
+            disabled={isGenerating || creditsLoading || Boolean(creditsError) || credits === null || cannotAfford || highUnavailable}
             onClick={generate}
             type="button"
           >
             <Icon name="sparkles" size={17} />
             {isGenerating ? "생성 및 저장 중..." : mode === "edit" ? "이미지 편집 시작" : "이미지 생성 시작"}
-            <span className="button-credit">{creditCost} 크레딧</span>
+            <span className="button-credit">1회 비용 {creditCost} 크레딧</span>
           </button>
           <p className="privacy-note"><Icon name="lock" size={13} /> 분당 3회 · UTC 하루 30회 요청 시도 제한 · 실패 시 크레딧은 차감되지 않습니다.</p>
         </aside>

@@ -101,6 +101,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .panel-title-row { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
 .panel-title-row h2 { margin: 5px 0 0; font-size: 17px; letter-spacing: -.45px; }
 .panel-index { color: #b7c3c0; font-size: 11px; font-family: var(--font-geist-mono), monospace; }
+.studio-balance { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; padding: 11px 12px; border: 1px solid #dcebe7; border-radius: 10px; background: #f2f8f6; }
+.studio-balance > span { color: #526e68; font-size: 10px; font-weight: 700; }
+.studio-balance strong, .studio-balance small { display: block; text-align: right; }
+.studio-balance strong { color: var(--primary); font-size: 13px; }
+.studio-balance small { margin-top: 3px; color: #6d807b; font-size: 9px; }
+.studio-balance p { margin: 0; color: #a14336; font-size: 10px; }
+.studio-balance button { display: block; margin: 4px 0 0 auto; padding: 0; border: 0; color: var(--primary); background: transparent; font-size: 10px; text-decoration: underline; cursor: pointer; }
 .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #f1f5f4; border-radius: 11px; padding: 4px; margin-bottom: 20px; }
 .mode-tab { min-height: 37px; border: 0; border-radius: 8px; background: transparent; color: #76827f; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11px; font-weight: 600; cursor: pointer; transition: all .15s ease; }
 .mode-tab.is-active { color: var(--primary); background: white; box-shadow: 0 2px 6px rgba(22, 65, 64, .08); }
