@@ -103,6 +103,16 @@ test("dashboard balance does not show a fabricated value while loading or on err
   assert.doesNotMatch(failed, /0 크레딧/);
 });
 
+test("dashboard removes style previews but retains prompt presets", () => {
+  const { StudioPage } = loadStudio();
+  const studio = renderToStaticMarkup(React.createElement(StudioPage));
+  assert.doesNotMatch(studio, /스타일 미리보기|recent-grid/);
+  assert.match(studio, /aria-label="프롬프트 예시"/);
+  assert.match(studio, /네온 서울/);
+  assert.match(studio, /파리 필름 화보/);
+  assert.match(studio, /보타닉 3D/);
+});
+
 function signedWebhookRequest(event, options = {}) {
   const id = "evt_test_123";
   const timestamp = new Date();

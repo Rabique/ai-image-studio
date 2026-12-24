@@ -221,7 +221,7 @@ export function StudioPage() {
             </section>
           )}
 
-          <section className="form-section">
+          <section className="form-section prompt-section">
             <div className="section-label">
               <label htmlFor="prompt">프롬프트</label>
               <span className="char-count">{prompt.length} / 500</span>
@@ -253,35 +253,41 @@ export function StudioPage() {
 
           <section className="form-section output-section">
             <div className="section-label"><span>출력 설정</span><span className="helper-inline">고해상도</span></div>
-            <div className="setting-label">화면 비율</div>
-            <div className="ratio-options" role="group" aria-label="화면 비율">
-              {["1:1", "2:3", "3:2", "16:9"].map((ratio) => (
-                <button
-                  aria-pressed={aspectRatio === ratio}
-                  className={aspectRatio === ratio ? "ratio-option is-active" : "ratio-option"}
-                  key={ratio}
-                  onClick={() => setAspectRatio(ratio)}
-                  type="button"
-                >
-                  <span className={`ratio-icon ratio-${ratio.replace(":", "-")}`} />
-                  {ratio}
-                </button>
-              ))}
-            </div>
-            <div className="setting-label">품질</div>
-            <div className="quality-options" role="group" aria-label="이미지 품질">
-              {imageQualities.map((option) => (
-                <button
-                  aria-pressed={quality === option}
-                  className={quality === option ? "ratio-option is-active" : "ratio-option"}
-                  disabled={option === "high" && credits !== null && credits.high_remaining === 0}
-                  key={option}
-                  onClick={() => setQuality(option)}
-                  type="button"
-                >
-                  {option}
-                </button>
-              ))}
+            <div className="output-settings">
+              <div>
+                <div className="setting-label">화면 비율</div>
+                <div className="ratio-options" role="group" aria-label="화면 비율">
+                  {["1:1", "2:3", "3:2", "16:9"].map((ratio) => (
+                    <button
+                      aria-pressed={aspectRatio === ratio}
+                      className={aspectRatio === ratio ? "ratio-option is-active" : "ratio-option"}
+                      key={ratio}
+                      onClick={() => setAspectRatio(ratio)}
+                      type="button"
+                    >
+                      <span className={`ratio-icon ratio-${ratio.replace(":", "-")}`} />
+                      {ratio}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="setting-label">품질</div>
+                <div className="quality-options" role="group" aria-label="이미지 품질">
+                  {imageQualities.map((option) => (
+                    <button
+                      aria-pressed={quality === option}
+                      className={quality === option ? "ratio-option is-active" : "ratio-option"}
+                      disabled={option === "high" && credits !== null && credits.high_remaining === 0}
+                      key={option}
+                      onClick={() => setQuality(option)}
+                      type="button"
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
             <p className="helper-text">Low {generationCreditCosts.low} · Medium {generationCreditCosts.medium} · High {generationCreditCosts.high} 크레딧</p>
           </section>
@@ -360,7 +366,7 @@ export function StudioPage() {
                       className="canvas-artwork"
                       fill
                       priority
-                      sizes="(max-width: 700px) 90vw, 60vw"
+                      sizes="(max-width: 700px) 90vw, (max-width: 1300px) 94vw, 1240px"
                       src={result ? `/api/images/${result.id}` : activeExample.image}
                       unoptimized={Boolean(result)}
                     />
@@ -380,33 +386,6 @@ export function StudioPage() {
             </div>
           </div>
 
-          <div className="recent-section">
-            <div className="recent-heading">
-              <div><h2>스타일 미리보기</h2><p>예시를 눌러 프롬프트를 바꿔보세요.</p></div>
-              <span>{examples.length} PREVIEWS</span>
-            </div>
-            <div className="recent-grid">
-              {examples.map((example, index) => (
-                <button
-                  aria-pressed={selectedExample === index}
-                  className={`recent-card${selectedExample === index ? " is-selected" : ""}`}
-                  key={example.name}
-                  onClick={() => {
-                    setSelectedExample(index);
-                    setPrompt(example.prompt);
-                    setResult(null);
-                  }}
-                  type="button"
-                >
-                  <span className="recent-thumb">
-                    <Image alt="" fill sizes="(max-width: 600px) 30vw, 140px" src={example.image} />
-                  </span>
-                  <span className="recent-copy"><strong>{example.name}</strong><small>STITCH 예시 이미지</small></span>
-                  <Icon name="arrow-up-right" size={15} className="recent-arrow" />
-                </button>
-              ))}
-            </div>
-          </div>
         </section>
       </div>
 

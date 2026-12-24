@@ -103,6 +103,7 @@ export default function BillingPage() {
   return (
     <AppShell>
       <div className="billing-page">
+        <div aria-hidden="true" className="billing-background"><span className="billing-background-glow" /></div>
         <div className="page-heading billing-heading">
           <div>
             <div className="eyebrow"><span className="eyebrow-dot" /> SIMPLE, CREATOR-FIRST PRICING</div>
