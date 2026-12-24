@@ -55,7 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="topbar-actions">
-          <span className="setup-pill"><span /> 연동 준비 중</span>
+          <span className="setup-pill"><span /> 크레딧 기반 생성</span>
           <AuthAccount />
         </div>
       </header>

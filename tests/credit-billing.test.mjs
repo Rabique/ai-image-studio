@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import Module from "node:module";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { Webhook } from "standardwebhooks";
+
+const dirname = path.dirname(fileURLToPath(import.meta.url));
+const webhookSecret = "whsec_c2VjcmV0";
+
+function loadModule(relativePath, mocks) {
+  const filename = path.resolve(dirname, "..", relativePath);
+  const source = fs.readFileSync(filename, "utf8");
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+  }).outputText;
+  const mod = new Module(filename);
+  mod.filename = filename;
+  mod.paths = Module._nodeModulePaths(path.dirname(filename));
+  const originalRequire = mod.require.bind(mod);
+  mod.require = (name) => Object.hasOwn(mocks, name) ? mocks[name] : originalRequire(name);
+  mod._compile(code, filename);
+  return mod.exports;
+}
+
+function signedWebhookRequest(event, options = {}) {
+  const id = "evt_test_123";
+  const timestamp = new Date();
+  const body = JSON.stringify(event);
+  const signature = new Webhook(webhookSecret).sign(id, timestamp, body);
+  return new Request("https://example.test/api/webhooks/polar", {
+    method: "POST",
+    headers: {
+      "webhook-id": id,
+      "webhook-timestamp": String(Math.floor(timestamp.getTime() / 1000)),
+      "webhook-signature": options.invalidSignature ? "v1,invalid" : signature,
+    },
+    body,
+  });
+}
+
+test("verified Polar events are forwarded once to the billing database RPC", async () => {
+  const calls = [];
+  const route = loadModule("app/api/webhooks/polar/route.ts", {
+    "../../../../lib/billing/catalog": {
+      isBillingProductKey: (key) => ["start", "standard", "premium", "topup"].includes(key),
+    },
+    "../../../../lib/polar": {
+      getPolarProductKey: (id) => id === "product_topup" ? "topup" : null,
+      getPolarWebhookSecret: () => webhookSecret,
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async (...args) => {
+          calls.push(args);
+          return { data: "processed", error: null };
+        },
+      }),
+    },
+  });
+  const event = { type: "order.paid", data: { id: "order_123", product_id: "product_topup" } };
+  const response = await route.POST(signedWebhookRequest(event));
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [[
+    "process_polar_webhook",
+    {
+      p_webhook_id: "evt_test_123",
+      p_event_type: "order.paid",
+      p_event_data: event.data,
+      p_product_key: "topup",
+      p_pending_product_key: null,
+    },
+  ]]);
+});
+
+test("invalid Polar webhook signatures never reach the billing database", async () => {
+  let rpcCalls = 0;
+  const route = loadModule("app/api/webhooks/polar/route.ts", {
+    "../../../../lib/billing/catalog": {
+      isBillingProductKey: (key) => ["start", "standard", "premium", "topup"].includes(key),
+    },
+    "../../../../lib/polar": {
+      getPolarProductKey: () => null,
+      getPolarWebhookSecret: () => webhookSecret,
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async () => { rpcCalls += 1; return { data: null, error: null }; },
+      }),
+    },
+  });
+  const response = await route.POST(signedWebhookRequest(
+    { type: "order.paid", data: { id: "order_123" } },
+    { invalidSignature: true },
+  ));
+  assert.equal(response.status, 400);
+  assert.equal(rpcCalls, 0);
+});
+
+test("Upstash increments both RPM and RPD windows even when RPM is exceeded", async () => {
+  const calls = [];
+  class FakeRateLimit {
+    static slidingWindow(limit, duration) { return { kind: "sliding", limit, duration }; }
+    static fixedWindow(limit, duration) { return { kind: "fixed", limit, duration }; }
+    constructor(options) { this.prefix = options.prefix; }
+    async limit(identifier) {
+      calls.push([this.prefix, identifier]);
+      return {
+        success: this.prefix.endsWith(":rpd"),
+        reset: Date.now() + 1_000,
+      };
+    }
+  }
+  const rateLimit = loadModule("lib/upstash/rate-limit.ts", {
+    "server-only": {},
+    "@upstash/ratelimit": { Ratelimit: FakeRateLimit },
+    "@upstash/redis": { Redis: class {} },
+  });
+  const previousUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const previousToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.test";
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+  try {
+    const result = await rateLimit.checkGenerationRateLimit("user-123");
+    assert.deepEqual(calls, [
+      ["personacanvas:generation:rpm", "user-123"],
+      ["personacanvas:generation:rpd", "user-123"],
+    ]);
+    assert.equal(result.allowed, false);
+    assert.equal(result.minuteAllowed, false);
+    assert.equal(result.dayAllowed, true);
+  } finally {
+    if (previousUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+    else process.env.UPSTASH_REDIS_REST_URL = previousUrl;
+    if (previousToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = previousToken;
+  }
+});

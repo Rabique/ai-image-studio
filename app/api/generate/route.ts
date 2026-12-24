@@ -4,6 +4,7 @@ import { deleteR2Object, uploadR2Object, validateR2Configuration } from "../../.
 import { isUnauthenticated } from "../../../lib/supabase/auth-errors";
 import { getSupabaseAdminClient } from "../../../lib/supabase/admin";
 import { getSupabaseServerClient } from "../../../lib/supabase/server";
+import { checkGenerationRateLimit } from "../../../lib/upstash/rate-limit";
 
 export const maxDuration = 300;
 
@@ -13,7 +14,6 @@ const sizes: Record<string, string> = {
   "3:2": "2496x1664",
   "16:9": "2560x1440",
 };
-const activeUsers = new Set<string>();
 const maxReferenceBytes = 900_000;
 const maxOutputBytes = 20 * 1024 * 1024;
 const fileTypes = new Map([
@@ -52,7 +52,6 @@ export async function POST(request: Request) {
   }
   if (authError || !auth?.claims?.sub) return reply("로그인이 필요합니다.", 401);
   const userId = auth.claims.sub;
-  if (activeUsers.has(userId)) return reply("이전 작업이 진행 중입니다. 완료될 때까지 기다려 주세요.", 409);
 
   const token = process.env.REPLICATE_API_TOKEN;
   if (!token) return reply("Replicate API 토큰이 설정되지 않았습니다.", 503);
@@ -90,39 +89,52 @@ export async function POST(request: Request) {
     reference = `data:${image.type};base64,${bytes.toString("base64")}`;
   }
 
-  // Keep the lock until the prediction and storage operation complete.
-  if (activeUsers.has(userId)) return reply("이전 작업이 진행 중입니다. 완료될 때까지 기다려 주세요.", 409);
-
-  activeUsers.add(userId);
   let predictionId = "";
   let reservationId: string | null = null;
-  let quotaCommitted = false;
+  let reservationCommitted = false;
+  let uploadedPath: string | null = null;
+  let databaseOutcomeUncertain = false;
   try {
-    let reservation: {
-      data: { status: "reserved"; id: string } | { status: "user_limit" | "global_limit" | "unauthenticated" } | null;
-      error: { message: string } | null;
-    };
+    let rateLimit: Awaited<ReturnType<typeof checkGenerationRateLimit>>;
     try {
-      reservation = await getSupabaseAdminClient().rpc("reserve_image_generation", { p_user_id: userId });
+      rateLimit = await checkGenerationRateLimit(userId);
     } catch (error) {
-      console.error("Image generation quota reservation failed:", error instanceof Error ? error.message : "unknown error");
-      return reply("이미지 생성 한도를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.", 503);
+      console.error("Upstash generation rate limit failed:", error instanceof Error ? error.message : "unknown error");
+      return reply("요청 한도를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.", 503);
     }
-    if (reservation.error) {
-      console.error("Image generation quota reservation failed:", reservation.error.message);
-      return reply("이미지 생성 한도를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.", 503);
+    if (!rateLimit.allowed) {
+      return Response.json(
+        {
+          error: rateLimit.minuteAllowed
+            ? "하루 이미지 생성 요청 한도(30회)에 도달했습니다. UTC 기준 다음 날 다시 시도해 주세요."
+            : "분당 이미지 생성 요청 한도(3회)에 도달했습니다. 잠시 후 다시 시도해 주세요.",
+        },
+        { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(rateLimit.retryAfterSeconds) } },
+      );
     }
-    if (reservation.data?.status === "user_limit") {
-      return reply("하루 이미지 생성 한도(계정당 5회)에 도달했습니다. 내일 다시 시도해 주세요.", 429);
+
+    const { data: reservation, error: reservationError } = await getSupabaseAdminClient().rpc(
+      "reserve_generation_credits",
+      { p_user_id: userId, p_quality: quality },
+    );
+    if (reservationError) {
+      console.error("Generation credit reservation failed:", reservationError.message);
+      return reply("크레딧을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.", 503);
     }
-    if (reservation.data?.status === "global_limit") {
-      return reply("오늘 서비스 전체 생성 한도에 도달했습니다. 내일 다시 시도해 주세요.", 429);
+    if (reservation?.status === "insufficient_credits") {
+      return reply(
+        `크레딧이 부족합니다. ${reservation.required}크레딧이 필요하고 현재 잔액은 ${reservation.balance}크레딧입니다.`,
+        402,
+      );
     }
-    if (reservation.data?.status !== "reserved" || !reservation.data.id) {
-      console.error("Unexpected image generation quota response:", reservation.data);
-      return reply("이미지 생성 한도를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.", 503);
+    if (reservation?.status === "high_limit") {
+      return reply("High 품질은 Premium 구독 주기 또는 단품 구매마다 5회까지 이용할 수 있습니다.", 403);
     }
-    reservationId = reservation.data.id;
+    if (reservation?.status !== "reserved" || !reservation.id) {
+      console.error("Unexpected generation credit reservation response:", reservation);
+      return reply("크레딧을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.", 503);
+    }
+    reservationId = reservation.id;
 
     const deadline = Date.now() + 240_000;
     const response = await fetch("https://api.replicate.com/v1/models/ideogram-ai/ideogram-4-6/predictions", {
@@ -186,56 +198,54 @@ export async function POST(request: Request) {
     const path = `${userId}/${id}.${extension}`;
     try {
       await uploadR2Object(path, bytes, contentType);
+      uploadedPath = path;
     } catch (error) {
       console.error("R2 upload failed; object may need cleanup:", path);
       throw error;
     }
-    try {
-      const { error: insertError, status: insertStatus } = await supabase.from("generated_images").insert({
+    const { data: imageRecorded, error: recordError } = await getSupabaseAdminClient().rpc(
+      "record_generated_image_with_credits",
+      {
+        p_reservation_id: reservationId,
+        p_image: {
         id, user_id: userId, storage_path: path, prompt: prompt.trim(), mode, aspect_ratio: ratio,
         storage_provider: "r2", provider_output_url: outputUrl.toString(), prediction_id: predictionId,
         resolution: sizes[ratio], quality, content_type: contentType, size_bytes: bytes.length,
-      });
-      if (insertError) {
-        if ([400, 401, 403, 409, 422].includes(insertStatus)) {
-          try {
-            await deleteR2Object(path);
-          } catch (cleanupError) {
-            console.error("R2 image cleanup failed:", path, cleanupError instanceof Error ? cleanupError.message : "unknown error");
-          }
-        } else {
-          console.error("Metadata insert outcome uncertain; R2 object needs reconciliation:", path);
-        }
-        throw new Error(`Metadata insert: ${insertError.message}`);
+        },
       }
-    } catch (error) {
-      console.error("R2 metadata operation failed:", path);
-      throw error;
-    }
-    const { data: quotaFinalized, error: quotaFinalizeError } = await getSupabaseAdminClient().rpc(
-      "finish_image_generation",
-      { p_attempt_id: reservationId, p_succeeded: true },
     );
-    if (quotaFinalizeError || !quotaFinalized) {
-      throw new Error(`Image generation quota finalization failed: ${quotaFinalizeError?.message ?? "reservation not found"}`);
+    if (recordError) {
+      databaseOutcomeUncertain = true;
+      console.error("Image metadata and credit finalization outcome is uncertain; reconcile R2 object:", path, recordError.message);
+      throw new Error("Image metadata and credit finalization failed.");
     }
-    quotaCommitted = true;
+    if (!imageRecorded) {
+      throw new Error("Image metadata and credit reservation could not be finalized.");
+    }
+    uploadedPath = null;
+    reservationCommitted = true;
     return Response.json({ id }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Image generation failed:", error instanceof Error ? error.message : "unknown error");
     return reply(`작업 또는 저장에 실패했습니다. ${predictionId ? `Replicate 작업 ${predictionId}를 확인하세요.` : "요청이 접수되었을 수 있으므로 Replicate에서 과금 여부를 확인하세요."} 자동 재시도하지 마세요.`, 502);
   } finally {
-    if (reservationId && !quotaCommitted) {
+    if (uploadedPath && !databaseOutcomeUncertain) {
       try {
-        const { error: releaseError } = await getSupabaseAdminClient().rpc(
-          "finish_image_generation",
-          { p_attempt_id: reservationId, p_succeeded: false },
-        );
-        if (releaseError) console.error("Image generation quota release failed:", releaseError.message);
+        await deleteR2Object(uploadedPath);
       } catch (error) {
-        console.error("Image generation quota release failed:", error instanceof Error ? error.message : "unknown error");
+        console.error("R2 image cleanup failed:", uploadedPath, error instanceof Error ? error.message : "unknown error");
       }
     }
-    activeUsers.delete(userId);
+    if (reservationId && !reservationCommitted) {
+      try {
+        const { error: releaseError } = await getSupabaseAdminClient().rpc(
+          "release_generation_credit_reservation",
+          { p_reservation_id: reservationId },
+        );
+        if (releaseError) console.error("Generation credit release failed:", releaseError.message);
+      } catch (error) {
+        console.error("Generation credit release failed:", error instanceof Error ? error.message : "unknown error");
+      }
+    }
   }
 }

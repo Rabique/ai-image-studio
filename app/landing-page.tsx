@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { AuthAccount, AuthError } from "./components/auth-account";
 import { useAuth } from "./components/auth-provider";
 import { Icon } from "./components/ui-icon";
+import { subscriptionPlans } from "../lib/billing/catalog";
 
 function StartLink({ className, children }: { className: string; children: ReactNode }) {
   const { user, isLoading } = useAuth();
@@ -56,38 +57,23 @@ const generatedSamples = [
   { src: "/personacanvas/botanical-3d.webp", alt: "파스텔 보타닉 일러스트 예시", position: "40% 70%" },
 ];
 
-const plans = [
-  {
-    name: "Starter",
-    description: "개인 테스트 및 가벼운 창작",
-    price: 0,
-    yearlyPrice: 0,
-    features: ["무료 크레딧 제공 예정", "이미지 생성·편집 미리보기", "기본 해상도 다운로드"],
-    featured: false,
-  },
-  {
-    name: "Pro Studio",
-    description: "크리에이터 및 브랜드 디자이너",
-    price: 29_000,
-    yearlyPrice: 278_400,
-    features: ["월 크레딧 플랜", "참조 이미지 편집", "고해상도 이미지 출력"],
-    featured: true,
-  },
-  {
-    name: "Team & API",
-    description: "SaaS 제품 연동 및 에이전시",
-    price: 89_000,
-    yearlyPrice: 854_400,
-    features: ["팀 크레딧 공유", "팀 API 연동 계획", "우선 생성 대기열"],
-    featured: false,
-  },
-];
+const plans = subscriptionPlans.map((plan) => ({
+  name: plan.name,
+  price: plan.price,
+  description: plan.description,
+  featured: plan.key === "premium",
+  features: [
+    `결제 주기마다 ${plan.credits} 크레딧`,
+    "Low 1 · Medium 2 크레딧",
+    ...(plan.key === "premium" ? ["High 품질 · 주기당 최대 5회"] : ["Low · Medium 품질 생성"]),
+    "크레딧 FIFO 사용 · 이월되지 않음",
+  ],
+}));
 
 export function LandingPage() {
   const { user, isLoading } = useAuth();
   const [selectedVariant, setSelectedVariant] = useState(0);
   const [selectedSample, setSelectedSample] = useState<(typeof generatedSamples)[number] | null>(null);
-  const [isYearly, setIsYearly] = useState(false);
   const sampleButtonRef = useRef<HTMLButtonElement | null>(null);
   const activeVariant = variants[selectedVariant];
 
@@ -322,7 +308,7 @@ export function LandingPage() {
                 </div>
                 <span className="feature-number">03 / GENERATE</span>
                 <h3>Ideogram 이미지 생성</h3>
-                <p>로그인 후 이미지를 생성하고 개인 보관함에 저장할 수 있습니다. 계정당 하루 5회까지 제공됩니다.</p>
+                <p>로그인 후 크레딧을 사용해 이미지를 생성하고 개인 보관함에 저장할 수 있습니다.</p>
                 <div className="api-code-preview">
                   <span><i /> <i /> <i /></span>
                   <code><em>POST</em> /api/generate<br /><b>provider</b>: <strong>ideogram</strong><br /><b>prompt</b>: <strong>your idea</strong></code>
@@ -363,16 +349,6 @@ export function LandingPage() {
               <p>이미지 제작 규모와 팀 상황에 맞는 플랜을 확인해보세요.</p>
               <Link className="text-link pricing-details-link" href="/billing">요금제 미리보기 <Icon name="arrow-right" size={15} /></Link>
             </div>
-            <div className="pricing-period-wrap">
-              <span className="pricing-period-label">결제 주기</span>
-              <div aria-label="요금제 결제 주기" className={`pricing-period-toggle${isYearly ? " is-yearly" : ""}`} role="group">
-                <span aria-hidden="true" className="pricing-period-indicator" />
-                <button aria-pressed={!isYearly} onClick={() => setIsYearly(false)} type="button">월간</button>
-                <button aria-pressed={isYearly} onClick={() => setIsYearly(true)} type="button">
-                  연간 <span className="pricing-discount">20% 할인</span>
-                </button>
-              </div>
-            </div>
           </div>
           <div className="landing-plan-grid-shell">
             <div className="landing-plan-grid">
@@ -385,10 +361,8 @@ export function LandingPage() {
                   </div>
                   <p className="landing-plan-description">{plan.description}</p>
                   <div aria-live="polite" className="landing-plan-price">
-                    <strong key={`${plan.name}-${isYearly ? "yearly" : "monthly"}`}>
-                      ₩{(isYearly ? plan.yearlyPrice : plan.price).toLocaleString("ko-KR")}
-                    </strong>
-                    <span>/{isYearly ? "년" : "월"}</span>
+                    <strong>₩{plan.price.toLocaleString("ko-KR")}</strong>
+                    <span>/월</span>
                   </div>
                   <div className="landing-plan-includes">
                     <h4>포함 기능</h4>
@@ -398,14 +372,14 @@ export function LandingPage() {
                       ))}
                     </ul>
                   </div>
-                  <StartLink className={plan.featured ? "button-primary landing-plan-button" : "button-secondary landing-plan-button"}>
-                    대시보드에서 시작하기 <Icon name="arrow-right" size={14} />
-                  </StartLink>
+                  <Link className={plan.featured ? "button-primary landing-plan-button" : "button-secondary landing-plan-button"} href="/billing">
+                    요금제 선택하기 <Icon name="arrow-right" size={14} />
+                  </Link>
                 </article>
               ))}
             </div>
           </div>
-          <p className="pricing-preview-note"><Icon name="clock" size={14} /> 연간 금액은 20% 할인 예시이며, 실제 요금과 결제는 Polar 연동 후 확정됩니다.</p>
+          <p className="pricing-preview-note"><Icon name="clock" size={14} /> 월 구독 크레딧은 결제 주기 종료 시 만료되며, 단품 크레딧은 이월됩니다.</p>
         </section>
       </main>
 

@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { imageQualities } from "../lib/image-generation";
+import { generationCreditCosts } from "../lib/billing/catalog";
 import { Icon } from "./components/ui-icon";
 
 const examples = [
@@ -10,6 +11,11 @@ const examples = [
   { name: "파리 필름 화보", image: "/personacanvas/paris-cafe.webp", prompt: "따스한 오후 햇살이 비치는 파리 카페 테라스" },
   { name: "보타닉 3D", image: "/personacanvas/botanical-3d.webp", prompt: "신비로운 유리 온실, 보타닉 감성의 3D 일러스트" },
 ];
+
+type CreditSummary = {
+  balance: number;
+  high_remaining: number;
+};
 
 export function StudioPage() {
   const [mode, setMode] = useState<"edit" | "create">("edit");
@@ -23,15 +29,40 @@ export function StudioPage() {
   const [result, setResult] = useState<{ id: string; prompt: string; ratio: string; reference: File | null } | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [notice, setNotice] = useState("");
+  const [credits, setCredits] = useState<CreditSummary | null>(null);
+  const [creditsLoading, setCreditsLoading] = useState(true);
+  const [creditsError, setCreditsError] = useState("");
   const uploadInput = useRef<HTMLInputElement>(null);
+
+  const refreshCredits = useCallback(async () => {
+    try {
+      const response = await fetch("/api/billing/credits", { cache: "no-store" });
+      const data = await response.json() as CreditSummary & { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "크레딧 정보를 불러오지 못했습니다.");
+      setCredits(data);
+      setCreditsError("");
+    } catch (error) {
+      setCreditsError(error instanceof Error ? error.message : "크레딧 정보를 불러오지 못했습니다.");
+    } finally {
+      setCreditsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!referencePreview) return;
     return () => URL.revokeObjectURL(referencePreview);
   }, [referencePreview]);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refreshCredits(), 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshCredits]);
+
   const activeExample = examples[selectedExample];
   const referenceImage = referencePreview ?? "/personacanvas/portrait.webp";
+  const creditCost = generationCreditCosts[quality];
+  const cannotAfford = credits !== null && credits.balance < creditCost;
+  const highUnavailable = quality === "high" && credits !== null && credits.high_remaining === 0;
 
   function chooseFile(file?: File) {
     if (!file) return;
@@ -74,6 +105,7 @@ export function StudioPage() {
       setNotice(error instanceof Error ? error.message : "요청 상태를 확인하지 못했습니다. Replicate 과금 내역을 확인하세요.");
     } finally {
       setIsGenerating(false);
+      void refreshCredits();
     }
   }
 
@@ -209,6 +241,7 @@ export function StudioPage() {
                 <button
                   aria-pressed={quality === option}
                   className={quality === option ? "ratio-option is-active" : "ratio-option"}
+                  disabled={option === "high" && credits !== null && credits.high_remaining === 0}
                   key={option}
                   onClick={() => setQuality(option)}
                   type="button"
@@ -217,20 +250,23 @@ export function StudioPage() {
                 </button>
               ))}
             </div>
-            <p className="helper-text">품질에 따라 Replicate 요금이 달라집니다.</p>
+            <p className="helper-text">
+              {creditsLoading ? "크레딧 잔액을 확인하고 있습니다." : creditsError || `잔액 ${credits?.balance ?? 0} 크레딧 · High 남은 횟수 ${credits?.high_remaining ?? 0}회`}
+            </p>
+            <p className="helper-text">Low {generationCreditCosts.low} · Medium {generationCreditCosts.medium} · High {generationCreditCosts.high} 크레딧</p>
           </section>
 
           <button
             className="button-primary generate-button"
-            disabled={isGenerating}
+            disabled={isGenerating || creditsLoading || Boolean(creditsError) || cannotAfford || highUnavailable}
             onClick={generate}
             type="button"
           >
             <Icon name="sparkles" size={17} />
             {isGenerating ? "생성 및 저장 중..." : mode === "edit" ? "이미지 편집 시작" : "이미지 생성 시작"}
-            <span className="button-credit">일 5회</span>
+            <span className="button-credit">{creditCost} 크레딧</span>
           </button>
-          <p className="privacy-note"><Icon name="lock" size={13} /> 계정당 5회/일 · 전체 50회/일 · 실패는 한도 미차감 · 요청당 유료 과금</p>
+          <p className="privacy-note"><Icon name="lock" size={13} /> 분당 3회 · UTC 하루 30회 요청 시도 제한 · 실패 시 크레딧은 차감되지 않습니다.</p>
         </aside>
 
         <section className="canvas-column" aria-label="작업 캔버스">

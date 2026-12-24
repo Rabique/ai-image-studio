@@ -41,32 +41,37 @@ function useGenerationEnvironment(t, nodeEnv = "development") {
 
 function generationFixture(
   t,
-  insertResult = { error: null, status: 201 },
-  quotaResult = { status: "reserved", id: "1" },
+  recordResult = { data: true, error: null },
+  creditResult = { status: "reserved", id: "33333333-3333-4333-8333-333333333333" },
   requestUrl = "http://localhost:3000/api/generate",
   predictionFailure = false,
+  rateLimitResult = { allowed: true, minuteAllowed: true, dayAllowed: true, retryAfterSeconds: 0 },
 ) {
   const uploads = [];
   const deletions = [];
-  const rows = [];
   const reservations = [];
-  const finalizations = [];
+  const recordedImages = [];
+  const releases = [];
   let replicateCalls = 0;
   const supabase = {
     auth: { getClaims: async () => ({ data: { claims: { sub: userId } }, error: null }) },
-    from: () => ({ insert: async (row) => { rows.push(row); return insertResult; } }),
   };
   const route = loadRoute("app/api/generate/route.ts", {
     "node:crypto": { randomUUID: () => imageId },
     "../../../lib/image-generation": { imageQualities: ["low", "medium", "high"] },
+    "../../../lib/upstash/rate-limit": { checkGenerationRateLimit: async () => rateLimitResult },
     "../../../lib/supabase/admin": {
       getSupabaseAdminClient: () => ({
         rpc: async (name, args) => {
-          if (name === "reserve_image_generation") {
+          if (name === "reserve_generation_credits") {
             reservations.push([name, args]);
-            return { data: quotaResult, error: null };
+            return { data: creditResult, error: null };
           }
-          finalizations.push([name, args]);
+          if (name === "record_generated_image_with_credits") {
+            recordedImages.push([name, args]);
+            return recordResult;
+          }
+          releases.push([name, args]);
           return { data: true, error: null };
         },
       }),
@@ -99,88 +104,109 @@ function generationFixture(
     headers: new Headers({ origin: new URL(requestUrl).origin, "content-length": "100" }),
     formData: async () => form,
   };
-  return { route, request, uploads, deletions, rows, reservations, finalizations, replicateCalls: () => replicateCalls };
+  return { route, request, uploads, deletions, reservations, recordedImages, releases, replicateCalls: () => replicateCalls };
 }
 
-test("generation uploads to R2 and records image metadata", async (t) => {
+test("generation atomically records image metadata and settles reserved credits", async (t) => {
   useGenerationEnvironment(t);
-  const { route, request, uploads, rows } = generationFixture(t);
+  const { route, request, uploads, recordedImages, releases } = generationFixture(t);
   const response = await route.POST(request);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { id: imageId });
   assert.equal(uploads[0][0], imagePath);
   assert.equal(uploads[0][2], "image/png");
-  assert.equal(rows[0].storage_provider, "r2");
-  assert.equal(rows[0].storage_path, imagePath);
-  assert.equal(rows[0].prediction_id, "prediction123");
-  assert.equal(rows[0].resolution, "1024x1024");
-  assert.equal(rows[0].size_bytes, 8);
+  assert.equal(recordedImages[0][0], "record_generated_image_with_credits");
+  assert.equal(recordedImages[0][1].p_image.storage_provider, "r2");
+  assert.equal(recordedImages[0][1].p_image.storage_path, imagePath);
+  assert.equal(recordedImages[0][1].p_image.prediction_id, "prediction123");
+  assert.equal(recordedImages[0][1].p_image.resolution, "1024x1024");
+  assert.equal(recordedImages[0][1].p_image.size_bytes, 8);
+  assert.deepEqual(releases, []);
 });
 
-test("production generation counts successful requests and accepts the deployed origin", async (t) => {
+test("production generation reserves credits and accepts the deployed origin", async (t) => {
   useGenerationEnvironment(t, "production");
-  const { route, request, reservations, finalizations } = generationFixture(
+  const { route, request, reservations, recordedImages } = generationFixture(
     t,
     undefined,
-    { status: "reserved", id: "1" },
+    { status: "reserved", id: "33333333-3333-4333-8333-333333333333" },
     "https://www.ai-personacanvas.art/api/generate",
   );
   const response = await route.POST(request);
   assert.equal(response.status, 200);
-  assert.deepEqual(reservations, [["reserve_image_generation", { p_user_id: userId }]]);
-  assert.deepEqual(finalizations, [["finish_image_generation", { p_attempt_id: "1", p_succeeded: true }]]);
+  assert.deepEqual(reservations, [["reserve_generation_credits", { p_user_id: userId, p_quality: "low" }]]);
+  assert.equal(recordedImages[0][1].p_reservation_id, "33333333-3333-4333-8333-333333333333");
 });
 
-test("generation stops before Replicate when the daily quota is exhausted", async (t) => {
+test("generation stops before Replicate when credits are insufficient", async (t) => {
   useGenerationEnvironment(t, "production");
   const { route, request, replicateCalls } = generationFixture(
     t,
     undefined,
-    { status: "user_limit" },
+    { status: "insufficient_credits", balance: 0, required: 1 },
     "https://www.ai-personacanvas.art/api/generate",
   );
   const response = await route.POST(request);
-  assert.equal(response.status, 429);
+  assert.equal(response.status, 402);
   assert.equal(replicateCalls(), 0);
 });
 
-test("generation stops before Replicate when the global daily quota is exhausted", async (t) => {
+test("high quality is rejected when its separate allowance is exhausted", async (t) => {
   useGenerationEnvironment(t, "production");
   const { route, request, replicateCalls } = generationFixture(
     t,
     undefined,
-    { status: "global_limit" },
+    { status: "high_limit", high_remaining: 0 },
     "https://www.ai-personacanvas.art/api/generate",
   );
+  const form = await request.formData();
+  form.set("quality", "high");
+  request.formData = async () => form;
   const response = await route.POST(request);
-  assert.equal(response.status, 429);
+  assert.equal(response.status, 403);
   assert.equal(replicateCalls(), 0);
 });
 
-test("a failed Replicate request releases the reserved quota", async (t) => {
+test("a failed Replicate request releases reserved credits", async (t) => {
   useGenerationEnvironment(t, "production");
-  const { route, request, finalizations } = generationFixture(
+  const { route, request, releases } = generationFixture(
     t,
     undefined,
-    { status: "reserved", id: "1" },
+    { status: "reserved", id: "33333333-3333-4333-8333-333333333333" },
     "https://www.ai-personacanvas.art/api/generate",
     true,
   );
   const response = await route.POST(request);
   assert.equal(response.status, 502);
-  assert.deepEqual(finalizations, [["finish_image_generation", { p_attempt_id: "1", p_succeeded: false }]]);
+  assert.deepEqual(releases, [["release_generation_credit_reservation", { p_reservation_id: "33333333-3333-4333-8333-333333333333" }]]);
 });
 
-test("generation deletes the object after a definite database rejection", async (t) => {
+test("Upstash request limits count valid requests and stop generation", async (t) => {
+  useGenerationEnvironment(t, "production");
+  const { route, request, replicateCalls } = generationFixture(
+    t,
+    undefined,
+    undefined,
+    "https://www.ai-personacanvas.art/api/generate",
+    false,
+    { allowed: false, minuteAllowed: false, dayAllowed: true, retryAfterSeconds: 12 },
+  );
+  const response = await route.POST(request);
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("retry-after"), "12");
+  assert.equal(replicateCalls(), 0);
+});
+
+test("generation removes the object after a definite metadata rejection", async (t) => {
   useGenerationEnvironment(t);
-  const { route, request, deletions } = generationFixture(t, { error: { message: "rejected" }, status: 400 });
+  const { route, request, deletions } = generationFixture(t, { data: false, error: null });
   assert.equal((await route.POST(request)).status, 502);
   assert.deepEqual(deletions, [imagePath]);
 });
 
-test("generation retains the object when the database outcome is uncertain", async (t) => {
+test("generation retains the object when the atomic database outcome is uncertain", async (t) => {
   useGenerationEnvironment(t);
-  const { route, request, deletions } = generationFixture(t, { error: { message: "timeout" }, status: 408 });
+  const { route, request, deletions } = generationFixture(t, { data: null, error: { message: "timeout" } });
   assert.equal((await route.POST(request)).status, 502);
   assert.deepEqual(deletions, []);
 });

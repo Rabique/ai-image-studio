@@ -13,9 +13,12 @@
     "@aws-sdk/s3-request-presigner": "3.1196.0",
     "@supabase/ssr": "0.9.0",
     "@supabase/supabase-js": "2.100.0",
+    "@upstash/ratelimit": "2.2.4",
+    "@upstash/redis": "1.41.1",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "standardwebhooks": "1.4.2"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

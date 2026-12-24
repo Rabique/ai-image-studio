@@ -1,8 +1,9 @@
 {
-	"mcpServers": {
+	"servers": {
 		"supabase": {
 			"type": "http",
 			"url": "https://mcp.supabase.com/mcp?project_ref=qrwlrljpufskwlabmmvj&features=docs,account,database,debugging,development,functions,branching,feedback,notebooks"
 		}
-	}
+	},
+	"inputs": []
 }
