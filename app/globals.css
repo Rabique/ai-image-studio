@@ -473,6 +473,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .landing-nav a, .landing-login { color: #64716e; font-size: 22px; font-weight: 600; transition: color .15s ease; }
 .landing-nav a:hover, .landing-login:hover { color: var(--primary); }
 .landing-actions { justify-self: end; display: flex; align-items: center; gap: 21px; }
+.landing-account { position: relative; }
+.landing-account-trigger { padding: 0; border: 0; background: transparent; cursor: pointer; }
+.landing-account-popover { position: absolute; top: calc(100% + 15px); right: 0; z-index: 30; width: min(280px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: white; box-shadow: 0 16px 42px -18px rgba(0, 60, 62, .25); }
+.landing-account-identity { display: grid; gap: 4px; min-width: 0; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+.landing-account-identity strong, .landing-account-identity span { overflow-wrap: anywhere; }
+.landing-account-identity span { color: var(--muted-dark); font-size: 12px; }
+.landing-account-subscription { display: grid; gap: 11px; padding: 14px 0; }
+.landing-account-subscription > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.landing-account-subscription > div span { color: var(--muted-dark); font-size: 12px; }
+.landing-account-subscription > div strong { font-size: 14px; }
+.landing-account-upgrade { display: flex; align-items: center; justify-content: space-between; min-height: 38px; padding: 0 12px; border-radius: 8px; color: white; background: var(--primary); font-weight: 700; }
+.landing-account-upgrade:hover { background: var(--primary-deep); }
+.landing-account-message { margin: 14px 0; color: var(--muted-dark); font-size: 12px; line-height: 1.5; }
+.landing-account-signout { width: 100%; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); color: var(--muted-dark); background: transparent; text-align: left; font-size: 12px; cursor: pointer; }
+.landing-account-signout:hover { color: var(--primary); }
 .auth-account-loading { color: #64716e; font-size: 12px; }
 .auth-link-loading { opacity: .6; cursor: wait; }
 .landing-actions .avatar-label { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
