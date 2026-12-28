@@ -145,7 +145,10 @@ export default function BillingPage() {
 
         <section className="pricing-section">
           <div className="section-heading">
-            <div><span className="panel-kicker">MONTHLY SUBSCRIPTION</span><h2>월간 플랜</h2></div>
+            <div>
+              <span className="panel-kicker">MONTHLY SUBSCRIPTION</span>
+              <h2>월간 플랜{summary?.plan && <span className="current-plan-label"> [{subscriptionPlans.find((plan) => plan.key === summary.plan)?.name ?? summary.plan}]</span>}</h2>
+            </div>
             <span className="section-caption">크레딧은 결제 주기 종료 시 만료 · 이월되지 않음</span>
           </div>
           <div className="plan-grid">
@@ -177,6 +180,7 @@ export default function BillingPage() {
               }
               return (
                 <article className={`plan-card${plan.key === "premium" ? " is-featured" : ""}${isCurrent ? " is-current" : ""}`} key={plan.key}>
+                  {isCurrent && <span className="plan-current-marker" aria-hidden="true">**</span>}
                   {plan.key === "premium" && <span className="popular-badge">HIGH QUALITY</span>}
                   <div className="plan-mark"><Icon name={plan.key === "premium" ? "sparkles" : "layers"} size={19} /></div>
                   <h3>{plan.name}</h3>
@@ -187,7 +191,7 @@ export default function BillingPage() {
                     {features.map((feature) => <li key={feature}><Icon name="check" size={15} />{feature}</li>)}
                   </ul>
                   <button
-                    className={plan.key === "premium" ? "button-primary plan-button" : "button-secondary plan-button"}
+                    className={`${plan.key === "premium" ? "button-primary" : "button-secondary"} plan-button${isPending ? " is-pending" : ""}`}
                     disabled={Boolean(busyProduct) || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
                     onClick={buttonAction}
                     type="button"

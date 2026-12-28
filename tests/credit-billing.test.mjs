@@ -203,6 +203,20 @@ test("billing displays remaining credits and scheduled cancellation without offe
   assert.doesNotMatch(renderBilling(null), /class="plan-card[^"]* is-current"/);
 });
 
+test("billing marks the current plan and highlights a scheduled plan change", () => {
+  const markup = renderBilling({
+    balance: 150, high_remaining: 5, plan: "premium", subscription_status: "active",
+    current_period_end: "2027-01-28T01:14:13Z", cancel_at_period_end: false, pending_plan: "standard",
+  });
+  assert.equal((markup.match(/class="plan-current-marker"/g) ?? []).length, 1);
+  assert.match(markup, /class="plan-card is-featured is-current"><span class="plan-current-marker" aria-hidden="true">\*\*<\/span>/);
+  assert.match(markup, /class="button-secondary plan-button is-pending" disabled=""[^>]*>변경 예약됨/);
+  assert.match(markup, /월간 플랜<span class="current-plan-label"> \[Premium\]<\/span>/);
+  const noSubscription = renderBilling(null);
+  assert.doesNotMatch(noSubscription, /class="plan-current-marker"/);
+  assert.doesNotMatch(noSubscription, /class="current-plan-label"/);
+});
+
 test("billing refreshes its summary when restored from the browser back-forward cache", async (t) => {
   const originalWindow = globalThis.window;
   const originalFetch = globalThis.fetch;
