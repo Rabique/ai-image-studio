@@ -189,6 +189,7 @@ test("billing displays remaining credits and scheduled cancellation without offe
   assert.match(markup, /class="button-secondary portal-button"[^>]*> 구독결제관리/);
   assert.match(markup, /크레딧 잔액 150/);
   assert.match(markup, /Premium 구독 중/);
+  assert.doesNotMatch(markup, /계정으로 계속하기|Google 또는 카카오로 계속하기/);
   assert.match(markup, /다음 주기 구독 취소 예정/);
   assert.doesNotMatch(markup, /다음 결제 /);
   assert.equal((markup.match(/class="plan-card[^"]* is-current"/g) ?? []).length, 1);

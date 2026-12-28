@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "../components/app-shell";
 import { Icon } from "../components/ui-icon";
@@ -230,7 +229,6 @@ export default function BillingPage() {
         <div className="billing-footnote">
           <Icon name="lock" size={14} /> Low {generationCreditCosts.low} · Medium {generationCreditCosts.medium} · High {generationCreditCosts.high} 크레딧. 환불은 구매 후 7일 이내이며, 해당 주문의 크레딧을 전혀 사용하지 않은 경우에만 가능합니다.
         </div>
-        <div className="billing-bottom-link"><span>계정으로 계속하기</span><Link href="/auth">Google 또는 카카오로 계속하기 <Icon name="arrow-right" size={14} /></Link></div>
       </div>
 
       {notice && (

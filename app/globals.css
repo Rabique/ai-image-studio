@@ -329,17 +329,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (prefers-reduced-motion: reduce) { .portal-button::before, .plan-card.is-current::before { animation: none; } }
 @media (forced-colors: active) { .portal-button, .plan-card.is-current { border: 3px solid Highlight; } }
 .topup-card { display: flex; align-items: center; gap: 14px; margin-top: 22px; padding: 17px 19px; border: 1px solid #e4ebe9; border-radius: 14px; background: linear-gradient(100deg, #fff, #f6faf8); }
-.topup-icon { width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 12px; color: #aa7041; background: #fff1e0; }
+.topup-icon { width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 12px; color: #1460d2; background: #e8f1ff; }
 .topup-copy { flex: 1; }
-.topup-copy h2 { margin: 5px 0 4px; font-size: 12px; }
-.topup-copy p { margin: 0; color: #899390; font-size: 10px; }
+.topup-copy .panel-kicker { font-size: 9.9px; font-weight: 700; }
+.topup-copy h2 { margin: 5px 0 4px; font-size: 13.2px; font-weight: 700; }
+.topup-copy p { margin: 0; color: #53625f; font-size: 11px; font-weight: 700; }
 .topup-offer { display: flex; flex-direction: column; gap: 4px; margin-right: 7px; text-align: right; }
-.topup-offer strong { font-family: var(--font-geist-mono), monospace; font-size: 14px; }
-.topup-offer small { color: #7e8987; font-family: Arial, sans-serif; font-size: 9px; font-weight: 500; }
-.topup-offer span { color: #9aa4a1; font-size: 9px; }
+.topup-offer strong { font-family: var(--font-geist-mono), monospace; font-size: 15.4px; font-weight: 700; }
+.topup-offer small { color: #53625f; font-family: Arial, sans-serif; font-size: 9.9px; font-weight: 700; }
+.topup-offer span { color: #53625f; font-size: 9.9px; font-weight: 700; }
+.topup-card > button { font-size: 12.1px; font-weight: 700; }
 .billing-footnote { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 21px 0 0; color: #899491; font-size: 10px; }
-.billing-bottom-link { display: flex; justify-content: center; align-items: center; gap: 7px; margin-top: 27px; color: #8a9693; font-size: 10px; }
-.billing-bottom-link a { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); font-weight: 650; }
 
 .dashboard-typography { background: #303030; font-family: var(--font-dashboard-latin), var(--font-dashboard-korean), Arial, "Noto Sans KR", sans-serif; }
 .dashboard-typography :where(*) { font-family: inherit; }
@@ -441,7 +441,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .topup-card { flex-wrap: wrap; padding: 14px; gap: 10px; }
   .topup-copy { min-width: calc(100% - 54px); }
   .topup-offer { margin-left: 50px; margin-right: auto; text-align: left; }
-  .topup-card > button { min-height: 35px; padding: 0 10px; font-size: 9px; }
+  .topup-card > button { min-height: 35px; padding: 0 10px; font-size: 9.9px; }
 }
 
 @media (max-width: 430px) {
