@@ -36,7 +36,14 @@ export default function BillingPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadSummary(), 0);
-    return () => window.clearTimeout(timer);
+    function refreshOnRestore(event: PageTransitionEvent) {
+      if (event.persisted) void loadSummary();
+    }
+    window.addEventListener("pageshow", refreshOnRestore);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pageshow", refreshOnRestore);
+    };
   }, [loadSummary]);
 
   async function openCheckout(product: BillingProductKey) {
@@ -127,7 +134,9 @@ export default function BillingPage() {
           </div>
           {summary?.current_period_end && hasCurrentPlan && (
             <span className="status-badge">
-              {summary.pending_plan
+              {summary.cancel_at_period_end
+                ? `다음 주기 구독 취소 예정 · ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")} 종료`
+                : summary.pending_plan
                 ? `${subscriptionPlans.find((plan) => plan.key === summary.pending_plan)?.name} 예약`
                 : `다음 결제 ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")}`}
             </span>
@@ -142,7 +151,7 @@ export default function BillingPage() {
           <div className="plan-grid">
             {subscriptionPlans.map((plan) => {
               const isCurrent = summary?.plan === plan.key && hasCurrentPlan;
-              const isPending = summary?.pending_plan === plan.key;
+              const isPending = !summary?.cancel_at_period_end && summary?.pending_plan === plan.key;
               const canChange = hasCurrentPlan && summary?.subscription_status === "active" && !summary.cancel_at_period_end;
               const description = plan.key === "premium" ? "High 품질 생성까지 필요한 크리에이터" : plan.description;
               const features = [
@@ -155,11 +164,13 @@ export default function BillingPage() {
               let buttonAction = () => void openCheckout(plan.key);
               if (isPending) {
                 buttonLabel = "변경 예약됨";
-              } else if (isCurrent && summary?.pending_plan) {
+              } else if (isCurrent && summary?.pending_plan && !summary.cancel_at_period_end) {
                 buttonLabel = "예약 변경 취소";
                 buttonAction = () => void changePlan(plan.key);
               } else if (isCurrent) {
                 buttonLabel = "현재 이용 중";
+              } else if (hasCurrentPlan && summary?.cancel_at_period_end) {
+                buttonLabel = "구독 종료 후 이용 가능";
               } else if (canChange) {
                 buttonLabel = "다음 결제 주기부터 변경";
                 buttonAction = () => void changePlan(plan.key);
@@ -177,7 +188,7 @@ export default function BillingPage() {
                   </ul>
                   <button
                     className={plan.key === "premium" ? "button-primary plan-button" : "button-secondary plan-button"}
-                    disabled={Boolean(busyProduct) || isPending || (isCurrent && !summary?.pending_plan)}
+                    disabled={Boolean(busyProduct) || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
                     onClick={buttonAction}
                     type="button"
                   >
@@ -189,7 +200,9 @@ export default function BillingPage() {
           </div>
           {hasCurrentPlan && (
             <p className="pricing-preview-note">
-              <Icon name="clock" size={14} /> 플랜 변경은 다음 결제 주기부터 적용되며, 현재 주기의 크레딧은 예정된 만료일까지 사용할 수 있습니다.
+              <Icon name="clock" size={14} /> {summary?.cancel_at_period_end
+                ? "구독 종료일까지 현재 주기의 크레딧을 사용할 수 있습니다."
+                : "플랜 변경은 다음 결제 주기부터 적용되며, 현재 주기의 크레딧은 예정된 만료일까지 사용할 수 있습니다."}
             </p>
           )}
         </section>

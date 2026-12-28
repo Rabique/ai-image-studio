@@ -163,6 +163,71 @@ test("dashboard removes the editing warning while retaining reference image uplo
   assert.match(studio, /aria-label="참조 이미지 업로드"/);
 });
 
+function renderBilling(summary, useEffect = () => {}) {
+  let stateIndex = 0;
+  const BillingPage = loadModule("app/billing/page.tsx", {
+    react: {
+      ...React,
+      useState: () => [([summary, "", "", null])[stateIndex++], () => {}],
+      useCallback: (callback) => callback,
+      useEffect,
+    },
+    "next/link": ({ children }) => children,
+    "../components/app-shell": { AppShell: ({ children }) => children },
+    "../components/ui-icon": { Icon: () => null },
+    "../../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
+  }).default;
+  return renderToStaticMarkup(React.createElement(BillingPage));
+}
+
+test("billing displays remaining credits and scheduled cancellation without offering another subscription", () => {
+  const summary = {
+    balance: 150, high_remaining: 5, plan: "premium", subscription_status: "active",
+    current_period_end: "2027-01-28T01:14:13Z", cancel_at_period_end: true, pending_plan: null,
+  };
+  const markup = renderBilling(summary);
+  assert.match(markup, /크레딧 잔액 150/);
+  assert.match(markup, /Premium 구독 중/);
+  assert.match(markup, /다음 주기 구독 취소 예정/);
+  assert.doesNotMatch(markup, /다음 결제 /);
+  assert.equal((markup.match(/disabled=""[^>]*>구독 종료 후 이용 가능/g) ?? []).length, 2);
+  assert.match(markup, /disabled=""[^>]*>현재 이용 중/);
+  const active = renderBilling({ ...summary, cancel_at_period_end: false });
+  assert.match(active, /class="status-badge">다음 결제 /);
+  assert.match(active, />다음 결제 주기부터 변경/);
+});
+
+test("billing refreshes its summary when restored from the browser back-forward cache", async (t) => {
+  const originalWindow = globalThis.window;
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+    globalThis.fetch = originalFetch;
+  });
+  let handler;
+  let calls = 0;
+  globalThis.window = {
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    addEventListener: (name, callback) => { if (name === "pageshow") handler = callback; },
+    removeEventListener: () => {},
+  };
+  globalThis.fetch = async () => {
+    calls++;
+    return { ok: true, json: async () => ({ balance: 150 }) };
+  };
+  let effect;
+  renderBilling(null, (callback) => { effect = callback; });
+  const cleanup = effect();
+  handler({ persisted: false });
+  assert.equal(calls, 0);
+  handler({ persisted: true });
+  assert.equal(calls, 1);
+  await Promise.resolve();
+  cleanup();
+});
+
 function signedWebhookRequest(event, options = {}) {
   const id = "evt_test_123";
   const timestamp = new Date();
