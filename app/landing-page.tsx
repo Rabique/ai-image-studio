@@ -121,12 +121,6 @@ export function LandingPage() {
         <section className="landing-hero" id="hero">
           <div className="hero-content">
             <div className="hero-top-copy">
-              <div className="hero-badge">
-                <span className="hero-badge-icon"><Icon name="lock" size={14} /></span>
-                <span>AI 이미지 생성 · 참조 이미지 편집</span>
-                <span className="hero-badge-separator">·</span>
-                <span className="hero-badge-preview">PREVIEW</span>
-              </div>
               <h1>당신의 아이디어를,<br /><span>세상의 모든 스타일로.</span></h1>
             </div>
             <div className="hero-bottom-copy">

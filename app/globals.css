@@ -516,10 +516,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .landing-hero { position: relative; isolation: isolate; height: clamp(760px, calc(100svh - 72px), 820px); min-height: 760px; overflow: hidden; padding: 0; background: radial-gradient(ellipse at 50% 45%, rgba(255,255,255,.44) 0%, rgba(251,253,252,.32) 38%, rgba(240,247,245,.2) 100%); }
 .hero-content { width: min(100%, 1080px); position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; margin: 0 auto; padding: 52px 24px 0; text-align: center; }
 .hero-top-copy { max-width: 900px; }
-.hero-badge { min-height: 31px; display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px 5px 6px; border: 1px solid #dfe9e6; border-radius: 999px; color: #536663; background: rgba(255,255,255,.76); font-size: 9px; font-weight: 650; letter-spacing: .01em; }
-.hero-badge-icon { width: 21px; height: 21px; display: grid; place-items: center; border-radius: 50%; color: var(--primary); background: #e8f4f1; }
-.hero-badge-separator { color: #bdc8c4; }
-.hero-badge-preview { color: #9a7a43; font-family: var(--font-geist-mono), monospace; font-size: 8px; letter-spacing: .08em; }
 .hero-content h1 { margin: 22px 0 13px; color: #172121; font-size: clamp(42px, 6vw, 66px); line-height: 1.16; letter-spacing: -3.2px; font-weight: 760; }
 .hero-content h1 span { color: var(--primary); }
 .hero-bottom-copy { max-width: 630px; margin: 0 auto; }
