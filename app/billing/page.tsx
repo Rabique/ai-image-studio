@@ -118,7 +118,7 @@ export default function BillingPage() {
             <p>크레딧은 이미지 생성 성공 시에만 사용되고, 실패한 생성은 자동 복구됩니다.</p>
           </div>
           <button className="button-secondary portal-button" onClick={openPortal} type="button" disabled={busyProduct !== null}>
-            <Icon name="arrow-up-right" size={16} /> 결제 관리
+            <Icon name="arrow-up-right" size={16} /> 구독결제관리
           </button>
         </div>
 
@@ -176,7 +176,7 @@ export default function BillingPage() {
                 buttonAction = () => void changePlan(plan.key);
               }
               return (
-                <article className={`plan-card${plan.key === "premium" ? " is-featured" : ""}`} key={plan.key}>
+                <article className={`plan-card${plan.key === "premium" ? " is-featured" : ""}${isCurrent ? " is-current" : ""}`} key={plan.key}>
                   {plan.key === "premium" && <span className="popular-badge">HIGH QUALITY</span>}
                   <div className="plan-mark"><Icon name={plan.key === "premium" ? "sparkles" : "layers"} size={19} /></div>
                   <h3>{plan.name}</h3>

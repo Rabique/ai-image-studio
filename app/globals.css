@@ -288,7 +288,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .billing-background::after, .billing-background-glow { display: none; }
 }
 .billing-heading { margin-bottom: 24px; }
-.portal-button { flex: 0 0 auto; }
+.portal-button { position: relative; flex: 0 0 auto; border-color: #9a67d9; font-size: 13.2px; }
 .billing-status { display: flex; align-items: center; gap: 12px; margin-bottom: 31px; padding: 14px 17px; border: 1px solid #e2ebe9; border-radius: 13px; background: rgba(255,255,255,.77); }
 .status-icon { width: 37px; height: 37px; display: grid; place-items: center; border-radius: 11px; color: var(--primary); background: var(--primary-soft); }
 .billing-status strong { font-size: 11px; }
@@ -315,6 +315,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .plan-card .plan-button { border-color: #f4c84f; color: #292414; background: #f4c84f; box-shadow: none; }
 .plan-card .plan-button:hover:not(:disabled) { border-color: #e4b83a; color: #292414; background: #e4b83a; }
 .plan-card .plan-button:disabled { opacity: .55; cursor: not-allowed; transform: none; box-shadow: none; }
+@property --billing-beam-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes billing-border-beam { to { --billing-beam-angle: 360deg; } }
+.portal-button::before, .plan-card.is-current::before { content: ""; position: absolute; inset: -2px; z-index: 1; padding: 3px; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; animation: billing-border-beam 4s linear infinite; }
+.portal-button::before { border-radius: 12px; background: conic-gradient(from var(--billing-beam-angle), transparent 0deg, #ba77ff 55deg, #fff 75deg, #7927dc 95deg, transparent 150deg); }
+.plan-card.is-current { border-color: #529cff; box-shadow: 0 0 0 1px rgba(82, 156, 255, .45), 0 8px 26px rgba(27, 105, 228, .24); }
+.plan-card.is-current::before { border-radius: 17px; background: conic-gradient(from var(--billing-beam-angle), transparent 0deg, #5aa6ff 55deg, #fff 75deg, #297bff 95deg, transparent 150deg); }
+.plan-card.is-current .plan-button, .plan-card.is-current .plan-button:disabled { border-color: #1460d2; color: #fff; background: #1460d2; opacity: 1; }
+.plan-card.is-current .plan-button:hover:not(:disabled) { border-color: #084bb1; color: #fff; background: #084bb1; }
+@media (prefers-reduced-motion: reduce) { .portal-button::before, .plan-card.is-current::before { animation: none; } }
+@media (forced-colors: active) { .portal-button, .plan-card.is-current { border: 3px solid Highlight; } }
 .topup-card { display: flex; align-items: center; gap: 14px; margin-top: 22px; padding: 17px 19px; border: 1px solid #e4ebe9; border-radius: 14px; background: linear-gradient(100deg, #fff, #f6faf8); }
 .topup-icon { width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 12px; color: #aa7041; background: #fff1e0; }
 .topup-copy { flex: 1; }
@@ -421,7 +431,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .artwork-title-row span { font-size: 8px; }
   .artwork-info > p { font-size: 9px; }
   .billing-heading { align-items: flex-start; }
-  .portal-button { min-height: 35px; padding: 0 9px; font-size: 9px; }
+  .portal-button { min-height: 35px; padding: 0 9px; font-size: 10.8px; }
   .plan-grid { grid-template-columns: 1fr; width: 100%; }
   .plan-card { padding: 18px; }
   .plan-card ul { min-height: auto; }
@@ -476,8 +486,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .landing-account { position: relative; }
 .landing-account-trigger { padding: 0; border: 0; background: transparent; cursor: pointer; }
 .landing-account-avatar { position: relative; display: inline-flex; }
-.landing-account-indicator { position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border: 2px solid white; border-radius: 50%; background: #d3a454; box-shadow: 0 0 0 0 rgba(211, 164, 84, .5); animation: landing-account-pulse 2.4s ease-out 3; }
-@keyframes landing-account-pulse { 50% { box-shadow: 0 0 0 5px rgba(211, 164, 84, 0); } }
+.landing-account-indicator { position: absolute; top: -3px; right: -3px; width: 15px; height: 15px; border: 2px solid white; border-radius: 50%; background: #1677ff; box-shadow: 0 0 0 0 rgba(22, 119, 255, .7); animation: landing-account-pulse 1.8s ease-out infinite; }
+@keyframes landing-account-pulse { 55%, 100% { box-shadow: 0 0 0 7px rgba(22, 119, 255, 0); } }
 @media (prefers-reduced-motion: reduce) { .landing-account-indicator { animation: none; } }
 .landing-account-popover { position: absolute; top: calc(100% + 15px); right: 0; z-index: 30; width: min(280px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: white; box-shadow: 0 16px 42px -18px rgba(0, 60, 62, .25); }
 .landing-account-popover::before { content: ""; position: absolute; bottom: 100%; right: 0; width: 100%; height: 15px; }

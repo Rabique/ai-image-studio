@@ -186,15 +186,21 @@ test("billing displays remaining credits and scheduled cancellation without offe
     current_period_end: "2027-01-28T01:14:13Z", cancel_at_period_end: true, pending_plan: null,
   };
   const markup = renderBilling(summary);
+  assert.match(markup, /class="button-secondary portal-button"[^>]*> 구독결제관리/);
   assert.match(markup, /크레딧 잔액 150/);
   assert.match(markup, /Premium 구독 중/);
   assert.match(markup, /다음 주기 구독 취소 예정/);
   assert.doesNotMatch(markup, /다음 결제 /);
+  assert.equal((markup.match(/class="plan-card[^"]* is-current"/g) ?? []).length, 1);
+  assert.match(markup, /class="plan-card is-featured is-current"/);
   assert.equal((markup.match(/disabled=""[^>]*>구독 종료 후 이용 가능/g) ?? []).length, 2);
   assert.match(markup, /disabled=""[^>]*>현재 이용 중/);
   const active = renderBilling({ ...summary, cancel_at_period_end: false });
   assert.match(active, /class="status-badge">다음 결제 /);
   assert.match(active, />다음 결제 주기부터 변경/);
+  const start = renderBilling({ ...summary, plan: "start", cancel_at_period_end: false });
+  assert.match(start, /class="plan-card is-current"/);
+  assert.doesNotMatch(renderBilling(null), /class="plan-card[^"]* is-current"/);
 });
 
 test("billing refreshes its summary when restored from the browser back-forward cache", async (t) => {
