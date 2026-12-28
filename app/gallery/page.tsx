@@ -2,219 +2,181 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { getSupabaseBrowserClient } from "../../lib/supabase/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { galleryImageUrl, loadGalleryPage, type GalleryImage, type GalleryPosition } from "../../lib/gallery";
 import { AppShell } from "../components/app-shell";
 import { useAuth } from "../components/auth-provider";
 import { Icon } from "../components/ui-icon";
+import "./gallery.css";
 
-const artworks = [
-  { title: "네온 서울 스트리트", description: "비 오는 밤 네온사인이 비치는 서울 골목, 시네마틱 조명", image: "/personacanvas/neon-seoul.webp", type: "edit", kind: "이미지 편집 예시", date: "오늘" },
-  { title: "파리 카페 필름 화보", description: "따스한 오후 햇살이 비치는 파리 카페 테라스", image: "/personacanvas/paris-cafe.webp", type: "edit", kind: "이미지 편집 예시", date: "오늘" },
-  { title: "보타닉 3D 일러스트", description: "신비로운 유리 온실, 보타닉 감성의 3D 디지털 일러스트", image: "/personacanvas/botanical-3d.webp", type: "edit", kind: "이미지 편집 예시", date: "어제" },
-  { title: "전시 그래픽 포스터", description: "딥 틸과 코랄 컬러의 기하학적 그래픽 전시 포스터", image: "/personacanvas/exhibition-poster.webp", type: "create", kind: "새 이미지 생성", date: "어제" },
-  { title: "미니멀 스킨케어 보틀", description: "아침 햇살과 트래버틴 스톤 위의 스킨케어 제품 화보", image: "/personacanvas/skincare-product.webp", type: "create", kind: "새 이미지 생성", date: "12월 18일" },
-  { title: "캐릭터 프로필", description: "참조 캐릭터 예시 이미지", image: "/personacanvas/portrait.webp", type: "original", kind: "참조 이미지", date: "12월 17일" },
-];
+const development = process.env.NODE_ENV === "development";
 
-const filters = [
-  { value: "all", label: "전체" },
-  { value: "edit", label: "이미지 편집" },
-  { value: "create", label: "새 이미지 생성" },
-  { value: "original", label: "참조 이미지" },
-];
-
-export default function GalleryPage() {
-  const { user, isLoading: authLoading, error: authError } = useAuth();
-  const [personal, setPersonal] = useState<{
-    userId: string;
-    images: { id: string; prompt: string; mode: "create" | "edit"; created_at: string }[];
-    error: string | null;
-  } | null>(null);
-  const [filter, setFilter] = useState("all");
-  const [query, setQuery] = useState("");
-  const [favorites, setFavorites] = useState<string[]>([]);
+function Gallery({ userId }: { userId: string | null }) {
+  const [images, setImages] = useState<GalleryImage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [selected, setSelected] = useState<GalleryImage | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<{ userId: string; message: string } | null>(null);
+  const [copyStatus, setCopyStatus] = useState("");
+  const position = useRef<GalleryPosition>({ cursor: null, realDone: !userId, sampleOffset: 0 });
+  const inFlight = useRef(false);
+  const generation = useRef(0);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
-    if (!user) return;
-    let active = true;
-    const userId = user.id;
-    async function loadImages() {
-      try {
-        const { data, error } = await getSupabaseBrowserClient()
-          .from("generated_images")
-          .select("id, prompt, mode, created_at")
-          .eq("user_id", userId)
-          .order("created_at", { ascending: false });
-        if (error) throw error;
-        if (active) setPersonal({ userId, images: data ?? [], error: null });
-      } catch (error) {
-        console.error("Gallery load failed:", error);
-        if (active) setPersonal({ userId, images: [], error: "개인 보관함을 불러오지 못했습니다. 새로고침해 주세요." });
+  const loadMore = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const currentGeneration = generation.current;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const page = await loadGalleryPage(userId, position.current, development);
+      if (currentGeneration !== generation.current) return;
+      position.current = page.position;
+      setImages((current) => [...current, ...page.images]);
+      setHasMore(page.hasMore);
+    } catch (error) {
+      if (currentGeneration !== generation.current) return;
+      console.error("Gallery load failed:", error);
+      setLoadError("이미지를 불러오지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      if (currentGeneration === generation.current) {
+        inFlight.current = false;
+        setLoading(false);
       }
     }
-    void loadImages();
-    return () => { active = false; };
-  }, [user]);
+  }, [userId]);
 
-  const visibleArtworks = useMemo(
-    () =>
-      artworks.filter((artwork) => {
-        const matchesFilter = filter === "all" || artwork.type === filter;
-        const matchesQuery = `${artwork.title} ${artwork.description}`
-          .toLowerCase()
-          .includes(query.trim().toLowerCase());
-        return matchesFilter && matchesQuery;
-      }),
-    [filter, query],
-  );
+  useEffect(() => {
+    void loadMore();
+    return () => {
+      generation.current += 1;
+      inFlight.current = false;
+    };
+  }, [loadMore]);
 
-  function toggleFavorite(title: string) {
-    setFavorites((current) =>
-      current.includes(title)
-        ? current.filter((favorite) => favorite !== title)
-        : [...current, title],
-    );
-  }
+  useEffect(() => {
+    const element = sentinel.current;
+    if (!element || !hasMore || loading || loadError) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void loadMore();
+    }, { rootMargin: "200px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasMore, loading, loadError, loadMore]);
 
-  async function deleteImage(imageId: string) {
-    if (!user || deletingId || !window.confirm("이미지를 영구 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.")) return;
-    const userId = user.id;
-    setDeletingId(imageId);
-    setDeleteError(null);
+  useEffect(() => {
+    if (selected && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [selected]);
+
+  async function deleteImage(image: GalleryImage) {
+    if (deletingId || !window.confirm(image.sample
+      ? "이 샘플을 화면에서 삭제하시겠습니까?"
+      : "이미지를 영구 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.")) return;
+    setDeletingId(image.id);
+    setActionError("");
     try {
-      const response = await fetch(`/api/images/${imageId}`, { method: "DELETE" });
-      if (!response.ok) throw new Error(await response.text());
-      setPersonal((current) => current?.userId === userId
-        ? { ...current, images: current.images.filter((image) => image.id !== imageId) }
-        : current);
+      if (!image.sample) {
+        const response = await fetch(`/api/images/${image.id}`, { method: "DELETE" });
+        if (!response.ok) throw new Error(await response.text());
+      }
+      setImages((current) => current.filter((item) => item.id !== image.id || item.sample !== image.sample));
+      if (selected?.id === image.id && selected.sample === image.sample) dialog.current?.close();
     } catch (error) {
       console.error("Image deletion failed:", error);
-      setDeleteError({ userId, message: error instanceof Error && error.message
-        ? error.message
-        : "이미지를 삭제하지 못했습니다. 다시 시도해 주세요." });
+      setActionError(error instanceof Error && error.message ? error.message : "이미지를 삭제하지 못했습니다. 다시 시도해 주세요.");
     } finally {
       setDeletingId(null);
     }
   }
 
+  async function copyPrompt(prompt: string) {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopyStatus("프롬프트를 복사했습니다.");
+    } catch (error) {
+      console.error("Prompt copy failed:", error);
+      setCopyStatus("복사하지 못했습니다. 다시 시도해 주세요.");
+    }
+  }
+
+  function downloadUrl(image: GalleryImage) {
+    return image.sample
+      ? `/_next/image?url=${encodeURIComponent(galleryImageUrl(image))}&w=1080&q=75`
+      : `/api/images/${image.id}?download=1`;
+  }
+
+  return (
+    <section aria-label="내 생성 이미지" className="personal-gallery">
+      <div className="recent-heading"><div><h2>내 생성 이미지</h2><p>로그인한 계정에 저장된 이미지입니다.{development && " 개발 환경에서는 샘플 이미지도 표시됩니다."}</p></div></div>
+      {!userId && <p>개인 이미지를 보려면 <Link href="/auth">로그인</Link>해 주세요.</p>}
+      {actionError && <p role="alert">{actionError}</p>}
+      <div className="gallery-grid">
+        {images.map((image) => (
+          <article className="artwork-card" key={`${image.sample ? "sample" : "image"}-${image.id}`}>
+            <div className="artwork-image">
+              <button className="gallery-image-button" type="button" aria-label={image.sample ? "샘플 이미지 상세 보기" : "생성 이미지 상세 보기"}
+                onClick={() => { setCopyStatus(""); setActionError(""); setSelected(image); }}>
+                <Image alt={image.sample ? "개발용 샘플 이미지" : image.prompt} fill sizes="(max-width: 760px) 50vw, 25vw" src={galleryImageUrl(image)} unoptimized={!image.sample} />
+              </button>
+              {image.sample && <span className="artwork-kind">개발용 샘플</span>}
+              <div className="gallery-card-actions">
+                <a download={image.sample ? `sample-${image.id}.jpg` : true} href={downloadUrl(image)} aria-label="이미지 다운로드" title="다운로드"><Icon name="download" size={16} /></a>
+                <button type="button" disabled={deletingId !== null} onClick={() => void deleteImage(image)} aria-label="이미지 삭제" title="삭제"><Icon name="trash" size={16} /></button>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+      {loading && <p role="status">이미지를 불러오고 있습니다.</p>}
+      {loadError && <p role="alert">{loadError} <button type="button" onClick={() => void loadMore()}>다시 시도</button></p>}
+      {!loading && !loadError && images.length === 0 && userId && <p>아직 저장된 이미지가 없습니다.</p>}
+      {hasMore && !loadError && <div ref={sentinel} className="gallery-load-more">
+        <button type="button" className="button-secondary" disabled={loading} onClick={() => void loadMore()}>이미지 더 보기</button>
+      </div>}
+      <dialog ref={dialog} className="gallery-dialog" aria-labelledby="gallery-dialog-title" onClose={() => setSelected(null)}>
+        {selected && <>
+          <div className="gallery-dialog-image">
+            <Image alt={selected.sample ? "개발용 샘플 이미지" : selected.prompt} fill sizes="(max-width: 760px) 90vw, 60vw" src={galleryImageUrl(selected)} unoptimized={!selected.sample} />
+          </div>
+          <div className="gallery-dialog-details">
+            <button type="button" className="gallery-dialog-close" onClick={() => dialog.current?.close()} aria-label="닫기"><Icon name="x" size={20} /></button>
+            <h2 id="gallery-dialog-title">이미지 상세</h2>
+            {selected.sample && <p>개발용 샘플 이미지</p>}
+            <div className="gallery-prompt">
+              <div><h3>사용자 프롬프트</h3>{selected.prompt && <button type="button" onClick={() => void copyPrompt(selected.prompt)} aria-label="사용자 프롬프트 복사" title="복사"><Icon name="copy" size={17} /></button>}</div>
+              <p>{selected.prompt || "샘플에는 프롬프트가 없습니다."}</p>
+            </div>
+            <div className="gallery-prompt"><div><h3>매직 프롬프트</h3></div><p>매직 프롬프트가 없습니다.</p></div>
+            <p role="status">{copyStatus}</p>
+            <div className="gallery-date"><strong>생성일</strong><span>{selected.created_at ? new Date(selected.created_at).toLocaleString("ko-KR") : "샘플 이미지"}</span></div>
+            {actionError && <p role="alert">{actionError}</p>}
+            <div className="gallery-dialog-actions">
+              <button type="button" className="button-secondary" disabled={deletingId !== null} onClick={() => void deleteImage(selected)}><Icon name="trash" size={16} /> 삭제</button>
+              <a className="button-primary" download={selected.sample ? `sample-${selected.id}.jpg` : true} href={downloadUrl(selected)}><Icon name="download" size={16} /> 다운로드</a>
+            </div>
+          </div>
+        </>}
+      </dialog>
+    </section>
+  );
+}
+
+export default function GalleryPage() {
+  const { user, isLoading, error } = useAuth();
   return (
     <AppShell>
       <div className="library-page">
         <div className="page-heading library-heading">
-          <div>
-            <div className="eyebrow"><span className="eyebrow-dot" /> YOUR CREATIVE SPACE</div>
-            <h1>내 보관함</h1>
-            <p>저장한 이미지와 작업 예시를 한곳에서 둘러보세요.</p>
-          </div>
-          <Link className="button-primary library-create" href="/dashboard">
-            <Icon name="sparkles" size={16} /> 새 작업 시작
-          </Link>
+          <div><div className="eyebrow"><span className="eyebrow-dot" /> YOUR CREATIVE SPACE</div><h1>내 보관함</h1><p>생성한 이미지를 한곳에서 둘러보세요.</p></div>
+          <Link className="button-primary library-create" href="/dashboard"><Icon name="sparkles" size={16} /> 새 작업 시작</Link>
         </div>
-
-        <section aria-label="내 생성 이미지" className="personal-gallery">
-          <div className="recent-heading"><div><h2>내 생성 이미지</h2><p>로그인한 계정에 저장된 이미지입니다.</p></div></div>
-          {deleteError && deleteError.userId === user?.id && <p role="alert">{deleteError.message}</p>}
-          {authLoading ? <p role="status">로그인 상태를 확인하고 있습니다.</p>
-            : authError ? <p role="alert">로그인 상태를 확인하지 못했습니다.</p>
-            : !user ? <p>개인 보관함을 보려면 <Link href="/auth">로그인</Link>해 주세요.</p>
-            : !personal || personal.userId !== user.id ? <p role="status">보관함을 불러오고 있습니다.</p>
-            : personal.error ? <p role="alert">{personal.error}</p>
-            : personal.images.length === 0 ? <p>아직 저장된 이미지가 없습니다.</p>
-            : <div className="gallery-grid">
-              {personal.images.map((image) => (
-                <article className="artwork-card" key={image.id}>
-                  <div className="artwork-image">
-                    <Image alt={image.prompt} fill sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw" src={`/api/images/${image.id}`} unoptimized />
-                    <span className="artwork-kind">{image.mode === "edit" ? "이미지 편집" : "새 이미지 생성"}</span>
-                    <button className="artwork-delete" type="button" disabled={deletingId !== null}
-                      onClick={() => void deleteImage(image.id)} aria-label="생성 이미지 삭제"
-                      title={deletingId === image.id ? "삭제 중" : "이미지 삭제"}>
-                      <Icon name="trash" size={16} />
-                    </button>
-                    <a className="artwork-download" download href={`/api/images/${image.id}?download=1`} aria-label="생성 이미지 다운로드"><Icon name="download" size={16} /></a>
-                  </div>
-                  <div className="artwork-info">
-                    <div className="artwork-title-row"><h2>{image.mode === "edit" ? "편집 이미지" : "생성 이미지"}</h2><span>{image.created_at.slice(0, 10)}</span></div>
-                    <p>{image.prompt}</p>
-                  </div>
-                </article>
-              ))}
-            </div>}
-        </section>
-
-        <section className="library-summary" aria-label="샘플 보관함 요약">
-          <div className="summary-intro">
-            <span className="summary-icon"><Icon name="image" size={19} /></span>
-            <div><strong>샘플 갤러리</strong><p>화면 미리보기용 Stitch 예시 이미지</p></div>
-          </div>
-          <div className="summary-count"><strong>06</strong><span>예시 이미지</span></div>
-          <div className="summary-count"><strong>03</strong><span>이미지 편집 예시</span></div>
-          <div className="summary-count"><strong>02</strong><span>새 이미지 생성</span></div>
-        </section>
-
-        <div className="gallery-toolbar">
-          <div className="filter-tabs" role="group" aria-label="이미지 유형 필터">
-            {filters.map((item) => (
-              <button
-                aria-pressed={filter === item.value}
-                className={`filter-tab${filter === item.value ? " is-active" : ""}`}
-                key={item.value}
-                onClick={() => setFilter(item.value)}
-                type="button"
-              >
-                {item.label}
-                <span>{item.value === "all" ? artworks.length : artworks.filter((artwork) => artwork.type === item.value).length}</span>
-              </button>
-            ))}
-          </div>
-          <label className="search-field">
-            <Icon name="search" size={17} />
-            <input onChange={(event) => setQuery(event.target.value)} placeholder="이미지 검색" value={query} />
-            {query && <button aria-label="검색어 지우기" onClick={() => setQuery("")} type="button"><Icon name="x" size={14} /></button>}
-          </label>
-        </div>
-
-        {visibleArtworks.length > 0 ? (
-          <div className="gallery-grid">
-            {visibleArtworks.map((artwork, index) => {
-              const isFavorite = favorites.includes(artwork.title);
-              return (
-                <article className="artwork-card" key={artwork.title}>
-                  <div className={`artwork-image${index === 3 || index === 4 ? " is-landscape" : ""}`}>
-                    <Image alt={artwork.title} fill priority={index === 0} sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw" src={artwork.image} />
-                    <span className="artwork-kind">{artwork.kind}</span>
-                    <button
-                      aria-label={isFavorite ? `${artwork.title} 즐겨찾기 해제` : `${artwork.title} 즐겨찾기`}
-                      aria-pressed={isFavorite}
-                      className={`favorite-button${isFavorite ? " is-favorite" : ""}`}
-                      onClick={() => toggleFavorite(artwork.title)}
-                      type="button"
-                    >
-                      <Icon name="heart" size={17} />
-                    </button>
-                    <a className="artwork-download" download href={artwork.image} aria-label={`${artwork.title} 다운로드`}>
-                      <Icon name="download" size={16} />
-                    </a>
-                  </div>
-                  <div className="artwork-info">
-                    <div className="artwork-title-row"><h2>{artwork.title}</h2><span>{artwork.date}</span></div>
-                    <p>{artwork.description}</p>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="empty-state">
-            <span className="empty-icon"><Icon name="search" size={22} /></span>
-            <h2>검색 결과가 없어요</h2>
-            <p>다른 단어를 검색하거나 필터를 바꿔보세요.</p>
-            <button className="button-secondary" onClick={() => { setQuery(""); setFilter("all"); }} type="button">필터 초기화</button>
-          </div>
-        )}
+        {isLoading ? <p role="status">로그인 상태를 확인하고 있습니다.</p>
+          : error ? <p role="alert">로그인 상태를 확인하지 못했습니다.</p>
+          : <Gallery key={user?.id ?? "anonymous"} userId={user?.id ?? null} />}
       </div>
     </AppShell>
   );

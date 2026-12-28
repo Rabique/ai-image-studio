@@ -1,0 +1,31 @@
+.personal-gallery .gallery-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.gallery-image-button { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.gallery-image-button:focus-visible { outline: 3px solid #695cff; outline-offset: -3px; z-index: 1; }
+.gallery-card-actions { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; gap: 6px; opacity: 0; transition: opacity .15s ease; }
+.artwork-card:hover .gallery-card-actions, .artwork-card:focus-within .gallery-card-actions { opacity: 1; }
+.gallery-card-actions a, .gallery-card-actions button, .gallery-prompt button, .gallery-dialog-close { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid #e4ebe9; border-radius: 9px; color: #52615e; background: rgba(255,255,255,.94); cursor: pointer; }
+.gallery-card-actions button:hover { color: #b42318; }
+.gallery-card-actions button:disabled { cursor: wait; opacity: .6; }
+.gallery-load-more { display: flex; justify-content: center; padding: 25px 0; }
+.gallery-dialog { width: min(1050px, calc(100vw - 32px)); max-width: none; height: min(760px, calc(100dvh - 32px)); max-height: none; padding: 0; border: 0; border-radius: 16px; overflow: hidden; box-shadow: 0 25px 80px rgba(0,0,0,.3); }
+.gallery-dialog[open] { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(290px, 1fr); }
+.gallery-dialog::backdrop { background: rgba(11, 20, 19, .72); }
+.gallery-dialog-image { position: relative; min-height: 0; background: #e9efed; }
+.gallery-dialog-image img { object-fit: contain; }
+.gallery-dialog-details { position: relative; display: flex; flex-direction: column; min-height: 0; padding: 28px; overflow-y: auto; }
+.gallery-dialog-details h2 { margin: 0 40px 24px 0; font-size: 20px; }
+.gallery-dialog-close { position: absolute; top: 20px; right: 20px; }
+.gallery-prompt { margin-bottom: 20px; padding: 15px; border: 1px solid #e4ebe9; border-radius: 10px; background: #f8faf9; }
+.gallery-prompt > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gallery-prompt h3 { margin: 0; font-size: 13px; }
+.gallery-prompt p { margin: 10px 0 0; color: #667470; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gallery-date { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; color: #667470; font-size: 12px; }
+.gallery-dialog-actions { display: flex; gap: 10px; margin-top: 20px; }
+.gallery-dialog-actions > * { flex: 1; justify-content: center; text-decoration: none; }
+@media (hover: none) { .gallery-card-actions { opacity: 1; } }
+@media (max-width: 760px) {
+  .personal-gallery .gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gallery-dialog[open] { grid-template-columns: 1fr; grid-template-rows: minmax(220px, 45%) minmax(0, 1fr); }
+  .gallery-dialog-details { padding: 20px; }
+  .gallery-dialog-details h2 { margin-bottom: 16px; }
+}
