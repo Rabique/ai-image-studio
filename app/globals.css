@@ -293,7 +293,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .status-icon { width: 37px; height: 37px; flex: 0 0 37px; display: grid; place-items: center; border-radius: 11px; color: #1460d2; background: #e8f1ff; }
 .billing-status strong { font-size: 13.2px; }
 .billing-status p { margin: 4px 0 0; color: #87928f; font-size: 12px; }
-.status-badge { margin-left: auto; padding: 6px 9px; border: 1px solid #eee6d4; border-radius: 999px; color: #9b7c3c; background: #fbf8f0; font-family: var(--font-geist-mono), monospace; font-size: 10.4px; font-weight: 700; letter-spacing: .04em; }
+.status-badge { margin-left: auto; padding: 6px 9px; border: 1px solid #eee6d4; border-radius: 999px; color: #000; background: #fbf8f0; font-family: var(--font-geist-mono), monospace; font-size: 11.44px; font-weight: 700; letter-spacing: .04em; }
 .section-heading { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 15px; }
 .section-heading h2 { margin: 5px 0 0; font-size: 18px; letter-spacing: -.5px; }
 .section-caption { color: #97a19e; font-size: 10px; }
