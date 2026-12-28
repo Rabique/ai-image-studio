@@ -207,7 +207,7 @@ export function StudioPage() {
                 </div>
                 <div className="reference-copy">
                   <strong>{isPreparingReference ? "이미지 처리 중..." : referenceFile ? referenceFile.name : "이미지를 선택해 주세요"}</strong>
-                  <span>PNG, JPEG, WebP · 최대 10MB · 900KB 초과 시 자동 압축</span>
+                  <span>PNG, JPEG, WebP</span>
                 </div>
                 <button
                   aria-label="참조 이미지 업로드"
@@ -296,6 +296,7 @@ export function StudioPage() {
           >
             <Icon name="sparkles" size={17} />
             <span className="generate-button-label">{isGenerating ? "생성 및 저장 중..." : mode === "edit" ? "이미지 편집 시작" : "이미지 생성 시작"}</span>
+            {mode === "edit" && !isGenerating && <span className="generate-action-icon" aria-hidden="true"><Icon name="enter" size={16} /></span>}
             <span className="button-credit">1회 비용 {creditCost} 크레딧</span>
           </button>
           <p className="privacy-note"><Icon name="lock" size={13} /> 분당 3회 · UTC 하루 30회 요청 시도 제한 · 실패 시 크레딧은 차감되지 않습니다.</p>

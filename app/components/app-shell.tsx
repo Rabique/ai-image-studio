@@ -7,7 +7,7 @@ import { AuthAccount, AuthError } from "./auth-account";
 import { Icon } from "./ui-icon";
 
 const navigation = [
-  { href: "/dashboard", label: "Stdio", icon: "sparkles" as const },
+  { href: "/dashboard", label: "Studio", icon: "sparkles" as const },
   { href: "/gallery", label: "My Gallery", icon: "grid" as const },
   { href: "/billing", label: "Price", icon: "wallet" as const },
 ];

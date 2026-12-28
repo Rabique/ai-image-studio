@@ -89,6 +89,7 @@ test("dashboard shows the database balance separately from the generation cost",
   const studio = renderToStaticMarkup(React.createElement(StudioPage));
   assert.match(studio, /1회 비용 1 크레딧/);
   assert.match(studio, /class="button-primary generate-button is-edit"[^>]*>.*?<span class="generate-button-label">이미지 편집 시작<\/span>/);
+  assert.match(studio, /<span class="generate-action-icon" aria-hidden="true"><svg[^>]*>.*?<\/svg><\/span>/);
 });
 
 test("dashboard refresh button invokes the credit refresh callback", () => {
@@ -161,6 +162,20 @@ test("dashboard removes the editing warning while retaining reference image uplo
   const studio = renderToStaticMarkup(React.createElement(StudioPage));
   assert.doesNotMatch(studio, /편집 시 참조 이미지가 Replicate로 전송됩니다|얼굴 보존과 특정 영역 편집은 보장되지 않아요/);
   assert.match(studio, /aria-label="참조 이미지 업로드"/);
+  assert.match(studio, /PNG, JPEG, WebP/);
+  assert.doesNotMatch(studio, /최대 10MB|900KB 초과 시 자동 압축/);
+});
+
+test("app navigation labels the dashboard Studio", () => {
+  const { AppShell } = loadModule("app/components/app-shell.tsx", {
+    "next/link": ({ children, ...props }) => React.createElement("a", props, children),
+    "next/navigation": { usePathname: () => "/dashboard" },
+    "./auth-account": { AuthAccount: () => null, AuthError: () => null },
+    "./ui-icon": { Icon: () => null },
+  });
+  const markup = renderToStaticMarkup(React.createElement(AppShell));
+  assert.match(markup, /href="\/dashboard"[^>]*>Studio<\/a>/);
+  assert.doesNotMatch(markup, /Stdio/);
 });
 
 function renderBilling(summary, useEffect = () => {}) {

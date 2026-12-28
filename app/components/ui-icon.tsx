@@ -7,6 +7,7 @@ type IconName =
   | "chevron-down"
   | "clock"
   | "download"
+  | "enter"
   | "grid"
   | "heart"
   | "image"
@@ -40,6 +41,7 @@ const paths: Record<IconName, ReactNode> = {
       <path d="m7 10 5 5 5-5M12 15V3" />
     </>
   ),
+  enter: <path d="M19 5v6a4 4 0 0 1-4 4H5m0 0 4-4m-4 4 4 4" />,
   grid: (
     <>
       <rect x="3" y="3" width="7" height="7" rx="1.5" />
