@@ -484,8 +484,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   to { background-position: 0 0, 40px 40px, 40px 40px; }
 }
 .landing-header { height: 72px; position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; padding: 0 max(5.1%, calc((100% - 1240px) / 2)); border-bottom: 1px solid rgba(220,229,227,.84); background: rgba(255,255,255,.9); backdrop-filter: blur(18px); }
-.landing-nav { height: 100%; justify-self: center; display: flex; align-items: center; gap: 96px; }
+.landing-nav { height: 100%; justify-self: center; display: flex; align-items: center; gap: clamp(16px, 3vw, 48px); }
 .landing-nav a, .landing-login { color: #64716e; font-size: 22px; font-weight: 600; transition: color .15s ease; }
+.landing-nav a { white-space: nowrap; }
 .landing-nav a:hover, .landing-login:hover { color: var(--primary); }
 .landing-actions { justify-self: end; display: flex; align-items: center; gap: 21px; }
 .landing-account { position: relative; }
@@ -684,6 +685,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .landing-footer > div a { color: #75817e; font-size: 9px; }
 .landing-footer > div a:hover { color: var(--primary); }
 .landing-copyright { color: #a1aba8; font-size: 8px; }
+
+@media (min-width: 681px) and (max-width: 1100px) {
+  .landing-nav { gap: 16px; }
+  .landing-nav a { font-size: 16px; }
+}
 
 @media (max-width: 920px) {
   .landing-header { gap: 20px; padding: 0 24px; }

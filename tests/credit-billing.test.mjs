@@ -280,6 +280,20 @@ function renderLandingAccount({ summary = null, error = "", open = true, user, o
   return renderToStaticMarkup(React.createElement(component));
 }
 
+test("landing navigation labels and links the requested sections and gallery", () => {
+  const { LandingPage } = loadModule("app/landing-page.tsx", {
+    "next/image": () => null,
+    "next/link": ({ children, ...props }) => React.createElement("a", props, children),
+    "./components/auth-account": { AuthError: () => null },
+    "./components/auth-provider": { useAuth: () => ({ user: null, isLoading: false }) },
+    "./components/landing-auth-account": { LandingAuthAccount: () => null },
+    "./components/ui-icon": { Icon: () => null },
+    "../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
+  });
+  const markup = renderToStaticMarkup(React.createElement(LandingPage));
+  assert.match(markup, /<nav class="landing-nav"[^>]*><a href="#landing-cta">Studio<\/a><a href="#face-lock">Feature<\/a><a href="#pricing">Price<\/a><a href="\/gallery">My Gallery<\/a><\/nav>/);
+});
+
 test("landing profile shows the active plan, remaining balance and billing link", () => {
   const user = { id: "user-1", user_metadata: { name: "Creator" }, email: "creator@example.test" };
   const markup = renderLandingAccount({ user, summary: { plan: "premium", balance: 150 } });

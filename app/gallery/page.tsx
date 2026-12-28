@@ -14,7 +14,7 @@ const development = process.env.NODE_ENV === "development";
 function Gallery({ userId }: { userId: string | null }) {
   const [images, setImages] = useState<GalleryImage[]>([]);
   const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [selected, setSelected] = useState<GalleryImage | null>(null);
@@ -22,8 +22,8 @@ function Gallery({ userId }: { userId: string | null }) {
   const [copyStatus, setCopyStatus] = useState("");
   const position = useRef<GalleryPosition>({ cursor: null, realDone: !userId, sampleOffset: 0 });
   const inFlight = useRef(false);
+  const firstPageLoaded = useRef(false);
   const generation = useRef(0);
-  const sentinel = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
 
   const loadMore = useCallback(async () => {
@@ -33,9 +33,10 @@ function Gallery({ userId }: { userId: string | null }) {
     setLoading(true);
     setLoadError("");
     try {
-      const page = await loadGalleryPage(userId, position.current, development);
+      const page = await loadGalleryPage(userId, position.current, development, firstPageLoaded.current ? 10 : 20);
       if (currentGeneration !== generation.current) return;
       position.current = page.position;
+      firstPageLoaded.current = true;
       setImages((current) => [...current, ...page.images]);
       setHasMore(page.hasMore);
     } catch (error) {
@@ -57,16 +58,6 @@ function Gallery({ userId }: { userId: string | null }) {
       inFlight.current = false;
     };
   }, [loadMore]);
-
-  useEffect(() => {
-    const element = sentinel.current;
-    if (!element || !hasMore || loading || loadError) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) void loadMore();
-    }, { rootMargin: "200px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [hasMore, loading, loadError, loadMore]);
 
   useEffect(() => {
     if (selected && dialog.current && !dialog.current.open) dialog.current.showModal();
@@ -134,8 +125,8 @@ function Gallery({ userId }: { userId: string | null }) {
       {loading && <p role="status">이미지를 불러오고 있습니다.</p>}
       {loadError && <p role="alert">{loadError} <button type="button" onClick={() => void loadMore()}>다시 시도</button></p>}
       {!loading && !loadError && images.length === 0 && userId && <p>아직 저장된 이미지가 없습니다.</p>}
-      {hasMore && !loadError && <div ref={sentinel} className="gallery-load-more">
-        <button type="button" className="button-secondary" disabled={loading} onClick={() => void loadMore()}>이미지 더 보기</button>
+      {hasMore && !loadError && <div className="gallery-load-more">
+        <button type="button" className="button-primary gallery-more-button" disabled={loading} onClick={() => void loadMore()}>More</button>
       </div>}
       <dialog ref={dialog} className="gallery-dialog" aria-labelledby="gallery-dialog-title" onClose={() => setSelected(null)}>
         {selected && <>
@@ -150,7 +141,6 @@ function Gallery({ userId }: { userId: string | null }) {
               <div><h3>사용자 프롬프트</h3>{selected.prompt && <button type="button" onClick={() => void copyPrompt(selected.prompt)} aria-label="사용자 프롬프트 복사" title="복사"><Icon name="copy" size={17} /></button>}</div>
               <p>{selected.prompt || "샘플에는 프롬프트가 없습니다."}</p>
             </div>
-            <div className="gallery-prompt"><div><h3>매직 프롬프트</h3></div><p>매직 프롬프트가 없습니다.</p></div>
             <p role="status">{copyStatus}</p>
             <div className="gallery-date"><strong>생성일</strong><span>{selected.created_at ? new Date(selected.created_at).toLocaleString("ko-KR") : "샘플 이미지"}</span></div>
             {actionError && <p role="alert">{actionError}</p>}

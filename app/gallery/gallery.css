@@ -7,6 +7,9 @@
 .gallery-card-actions button:hover { color: #b42318; }
 .gallery-card-actions button:disabled { cursor: wait; opacity: .6; }
 .gallery-load-more { display: flex; justify-content: center; padding: 25px 0; }
+.gallery-more-button { width: 116px; max-width: 100%; border-color: #1769e8; background: #1769e8; }
+.gallery-more-button:hover { border-color: #1056c4; background: #1056c4; }
+.gallery-more-button:disabled { cursor: wait; opacity: .6; }
 .gallery-dialog { width: min(1050px, calc(100vw - 32px)); max-width: none; height: min(760px, calc(100dvh - 32px)); max-height: none; padding: 0; border: 0; border-radius: 16px; overflow: hidden; box-shadow: 0 25px 80px rgba(0,0,0,.3); }
 .gallery-dialog[open] { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(290px, 1fr); }
 .gallery-dialog::backdrop { background: rgba(11, 20, 19, .72); }

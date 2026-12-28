@@ -23,19 +23,20 @@ function galleryWithRows(rows, calls, failure = null) {
         const request = { table, orders: [] };
         calls.push(request);
         const query = {
-          select(value) { request.select = value; return this; },
+          select(value, options) { request.select = value; request.count = options?.count; return this; },
           eq(key, value) { request.userId = value; return this; },
           order(key) { request.orders.push(key); return this; },
           limit(value) { request.limit = value; return this; },
           or(value) { request.cursor = value; return this; },
           then(resolve) {
             const match = request.cursor?.match(/^created_at\.lt\."([^"]+)",and\(created_at\.eq\."[^"]+",id\.lt\.([^)]+)\)$/);
-            const result = rows.filter((row) => row.user_id === request.userId)
+            const matching = rows.filter((row) => row.user_id === request.userId)
               .filter((row) => !match || row.created_at < match[1] || (row.created_at === match[1] && row.id < match[2]))
-              .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
+              .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+            const result = matching
               .slice(0, request.limit)
               .map(({ id, prompt, mode, created_at }) => ({ id, prompt, mode, created_at }));
-            return Promise.resolve({ data: result, error: failure }).then(resolve);
+            return Promise.resolve({ data: result, error: failure, count: matching.length }).then(resolve);
           },
         };
         return query;
@@ -58,34 +59,52 @@ const rows = Array.from({ length: 25 }, (_, index) => ({
 test("keyset pages handle equal timestamps, owner isolation, and development samples", async () => {
   const calls = [];
   const { loadGalleryPage } = galleryWithRows([...rows, { ...rows[0], id: "999", user_id: "other" }], calls);
-  let page = await loadGalleryPage("owner", initial(), true);
+  let page = await loadGalleryPage("owner", initial(), true, 20);
   assert.equal(page.images.length, 20);
   assert.equal(page.hasMore, true);
   assert.deepEqual(calls[0].orders, ["created_at", "id"]);
   assert.equal(calls[0].limit, 20);
+  assert.equal(calls[0].count, "exact");
   const all = [...page.images];
-  page = await loadGalleryPage("owner", page.position, true);
-  assert.equal(page.images.length, 20);
+  page = await loadGalleryPage("owner", page.position, true, 10);
+  assert.equal(page.images.length, 10);
   assert.equal(page.images.filter((image) => !image.sample).length, 5);
   all.push(...page.images);
   while (page.hasMore) {
-    page = await loadGalleryPage("owner", page.position, true);
-    assert.ok(page.images.length <= 20);
+    page = await loadGalleryPage("owner", page.position, true, 10);
+    assert.ok(page.images.length <= 10);
     all.push(...page.images);
   }
   assert.equal(all.filter((image) => !image.sample).length, 25);
   assert.equal(new Set(all.filter((image) => !image.sample).map((image) => image.id)).size, 25);
   assert.equal(all.filter((image) => image.sample).length, 60);
   assert.equal(calls.length, 2);
+  assert.equal(calls[1].limit, 10);
+});
+
+test("full pages show More only when another real image exists", async () => {
+  const calls = [];
+  const { loadGalleryPage } = galleryWithRows(rows.slice(0, 20), calls);
+  const exactFirst = await loadGalleryPage("owner", initial(), false, 20);
+  assert.equal(exactFirst.images.length, 20);
+  assert.equal(exactFirst.hasMore, false);
+
+  const allRows = [...rows, ...rows.slice(0, 5).map((row, i) => ({ ...row, id: `1${i}0` }))];
+  const gallery = galleryWithRows(allRows, []);
+  const first = await gallery.loadGalleryPage("owner", initial(), false, 20);
+  assert.equal(first.hasMore, true);
+  const last = await gallery.loadGalleryPage("owner", first.position, false, 10);
+  assert.equal(last.images.length, 10);
+  assert.equal(last.hasMore, false);
 });
 
 test("production and anonymous galleries never load development samples", async () => {
   const calls = [];
   const { loadGalleryPage } = galleryWithRows(rows.slice(0, 3), calls);
-  const production = await loadGalleryPage("owner", initial(), false);
+  const production = await loadGalleryPage("owner", initial(), false, 20);
   assert.equal(production.images.length, 3);
   assert.equal(production.hasMore, false);
-  const anonymous = await loadGalleryPage(null, initial(), false);
+  const anonymous = await loadGalleryPage(null, initial(), false, 20);
   assert.deepEqual(anonymous.images, []);
   assert.equal(anonymous.hasMore, false);
   assert.equal(calls.length, 1);
@@ -94,5 +113,5 @@ test("production and anonymous galleries never load development samples", async 
 test("database errors are propagated for retry", async () => {
   const failure = new Error("database unavailable");
   const { loadGalleryPage } = galleryWithRows([], [], failure);
-  await assert.rejects(loadGalleryPage("owner", initial(), true), failure);
+  await assert.rejects(loadGalleryPage("owner", initial(), true, 20), failure);
 });

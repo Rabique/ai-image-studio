@@ -16,7 +16,6 @@ export type GalleryPosition = {
   sampleOffset: number;
 };
 
-const pageSize = 20;
 const sampleCount = 60;
 
 export function galleryImageUrl(image: GalleryImage) {
@@ -25,13 +24,13 @@ export function galleryImageUrl(image: GalleryImage) {
     : `/api/images/${image.id}`;
 }
 
-export async function loadGalleryPage(userId: string | null, position: GalleryPosition, development: boolean) {
+export async function loadGalleryPage(userId: string | null, position: GalleryPosition, development: boolean, pageSize: 10 | 20) {
   let { cursor, realDone, sampleOffset } = position;
   const images: GalleryImage[] = [];
 
   if (userId && !realDone) {
     let query = getSupabaseBrowserClient().from("generated_images")
-      .select("id, prompt, mode, created_at")
+      .select("id, prompt, mode, created_at", { count: "exact" })
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
@@ -39,15 +38,16 @@ export async function loadGalleryPage(userId: string | null, position: GalleryPo
     if (cursor) {
       query = query.or(`created_at.lt."${cursor.created_at}",and(created_at.eq."${cursor.created_at}",id.lt.${cursor.id})`);
     }
-    const { data, error } = await query;
+    const { data, error, count } = await query;
     if (error) throw error;
-    const rows = data ?? [];
+    if (!data || count === null) throw new Error("Gallery page count is unavailable");
+    const rows = data;
     images.push(...rows.map((row) => ({ ...row, sample: false })));
     if (rows.length) {
       const last = rows[rows.length - 1];
       cursor = { id: last.id, created_at: last.created_at };
     }
-    realDone = rows.length < pageSize;
+    realDone = count <= rows.length;
   } else if (!userId) {
     realDone = true;
   }
