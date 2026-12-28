@@ -317,7 +317,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .plan-card .plan-button { border-color: #f4c84f; color: #292414; background: #f4c84f; box-shadow: none; }
 .plan-card .plan-button:hover:not(:disabled) { border-color: #e4b83a; color: #292414; background: #e4b83a; }
 .plan-card .plan-button:disabled { opacity: .55; cursor: not-allowed; transform: none; box-shadow: none; }
-.plan-card .plan-button.is-pending:disabled { border-color: #9f6800; color: #fff; background: #9f6800; font-weight: 800; opacity: 1; }
+.plan-card .plan-button.is-pending:disabled { border-color: #f4c84f; color: #000; background: #f4c84f; font-weight: 800; opacity: 1; }
 @property --billing-beam-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 @keyframes billing-border-beam { to { --billing-beam-angle: 360deg; } }
 .portal-button::before, .plan-card.is-current::before { content: ""; position: absolute; inset: -2px; z-index: 1; padding: 3px; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; animation: billing-border-beam 4s linear infinite; }
