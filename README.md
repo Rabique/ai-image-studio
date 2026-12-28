@@ -57,11 +57,13 @@ Polar Dashboard에서 Webhook endpoint를 `/api/webhooks/polar`로 추가하고,
 
 Polar 고객 포털 설정에서 **Enable subscription plan changes**를 꺼 주세요. 플랜 변경은 앱의 결제 화면에서 예약하며, Polar API의 `next_period` 정책으로 다음 결제 주기에 적용하고 중간 추가 과금은 하지 않습니다. 고객 포털의 결제 수단 관리와 구독 해지는 계속 이용할 수 있습니다.
 
+결제 화면의 구독 취소는 현재 결제 주기 종료 시 적용됩니다. 예약된 플랜 변경이 있다면 먼저 현재 플랜의 **예약 변경 취소**로 해제해야 합니다. 취소 요청 후 Polar 응답과 `subscription.updated` 웹훅이 앱에 반영된 상태를 확인하며, 동기화가 지연되거나 결과가 불확실할 때는 재요청 전에 Polar 구독결제관리에서 확인하세요. 구독 주기 크레딧은 주기 종료 시 만료되지만 별도 충전 크레딧은 유지됩니다.
+
 환불은 주문 후 7일 이내이고 해당 주문 크레딧을 전혀 사용하지 않은 경우만 허용합니다. Polar에서 환불하기 전에 주문 상태와 크레딧 사용 여부를 확인하세요. 환불 웹훅은 조건을 만족하면 해당 주문의 크레딧을 회수하고, 조건을 벗어나거나 일부 환불된 주문은 수동 확인 대상으로 기록합니다.
 
 Upstash는 사용자별 분당 3회(슬라이딩 윈도)와 UTC 기준 하루 30회(고정 윈도)를 제한합니다. 두 제한 모두 실패한 생성 요청 시도도 집계하며, 실패 시 크레딧은 복구됩니다. Upstash 설정이 없거나 Redis에 연결할 수 없으면 생성 요청은 명시적으로 거부됩니다. DB는 크레딧 회계에만 사용되고 RPM/RPD 카운터를 저장하지 않습니다.
 
-운영에서는 모든 값을 Vercel Project Settings의 Environment Variables에도 서버 전용으로 설정한 뒤 다시 배포합니다. Polar/Upstash 키, Supabase service role key, Replicate 토큰, R2 키를 `NEXT_PUBLIC_` 환경 변수로 만들거나 브라우저에 노출하지 마세요. 실제 결제 전 Sandbox에서 체크아웃, 갱신, 예약 변경, 실패 생성, 환불 웹훅을 검증하세요.
+운영에서는 모든 값을 Vercel Project Settings의 Environment Variables에도 서버 전용으로 설정한 뒤 다시 배포합니다. Polar/Upstash 키, Supabase service role key, Replicate 토큰, R2 키를 `NEXT_PUBLIC_` 환경 변수로 만들거나 브라우저에 노출하지 마세요. 실제 결제 전 Sandbox에서 체크아웃, 갱신, 예약 변경, 구독 취소와 웹훅 동기화, 실패 생성, 환불 웹훅을 검증하세요.
 
 ## 이미지 생성 및 편집
 

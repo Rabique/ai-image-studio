@@ -19,7 +19,8 @@ export default function BillingPage() {
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [summaryError, setSummaryError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busyProduct, setBusyProduct] = useState<BillingProductKey | "portal" | null>(null);
+  const [busyProduct, setBusyProduct] = useState<BillingProductKey | "portal" | "cancel" | null>(null);
+  const [cancelNeedsVerification, setCancelNeedsVerification] = useState(false);
 
   const loadSummary = useCallback(async () => {
     try {
@@ -28,8 +29,10 @@ export default function BillingPage() {
       if (!response.ok) throw new Error(data.error ?? "크레딧 정보를 불러오지 못했습니다.");
       setSummary(data);
       setSummaryError("");
+      return data;
     } catch (error) {
       setSummaryError(error instanceof Error ? error.message : "크레딧 정보를 불러오지 못했습니다.");
+      return null;
     }
   }, []);
 
@@ -104,6 +107,58 @@ export default function BillingPage() {
     }
   }
 
+  async function cancelSubscription() {
+    if (busyProduct || cancelNeedsVerification || !summary?.plan || !summary.current_period_end) return;
+    if (summary.pending_plan) {
+      setNotice("예약된 플랜 변경을 먼저 취소한 후 구독 취소를 진행해 주세요.");
+      return;
+    }
+    const { plan, current_period_end: periodEnd } = summary;
+    const date = new Date(periodEnd).toLocaleString("ko-KR");
+    if (!window.confirm(
+      `구독을 취소 예약하시겠습니까?\n\n${date}에 구독이 종료되고 자동 결제가 중단됩니다. 현재 주기의 구독 크레딧은 종료 시 만료되며, 별도 충전 크레딧은 유지됩니다.`,
+    )) return;
+
+    setBusyProduct("cancel");
+    setNotice("");
+    try {
+      const response = await fetch("/api/billing/cancel-subscription", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan, periodEnd }),
+      });
+      const data = await response.json() as { status?: string; error?: string; verificationRequired?: boolean };
+      if (!response.ok) {
+        if (data.verificationRequired || response.status >= 500) {
+          setCancelNeedsVerification(true);
+          setNotice(data.verificationRequired && data.error
+            ? data.error
+            : "취소 결과를 확인하지 못했습니다. 다시 요청하기 전에 Polar 구독결제관리에서 확인해 주세요.");
+        } else {
+          setNotice(data.error ?? "구독 취소를 처리하지 못했습니다.");
+        }
+        return;
+      }
+      if (data.status !== "scheduled") throw new Error("취소 결과를 확인하지 못했습니다.");
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        const latest = await loadSummary();
+        if (latest?.plan === plan && latest.cancel_at_period_end
+          && latest.current_period_end && Date.parse(latest.current_period_end) === Date.parse(periodEnd)) {
+          setNotice("구독 취소가 예약되었습니다. 현재 결제 주기가 끝나면 종료됩니다.");
+          return;
+        }
+      }
+      setCancelNeedsVerification(true);
+      setNotice("Polar에서 취소 예약을 확인했지만 앱에 아직 반영되지 않았습니다. Polar 구독결제관리에서 확인 후 다시 방문해 주세요.");
+    } catch {
+      setCancelNeedsVerification(true);
+      setNotice("취소 결과를 확인하지 못했습니다. 다시 요청하기 전에 Polar 구독결제관리에서 확인해 주세요.");
+    } finally {
+      setBusyProduct(null);
+    }
+  }
+
   const hasCurrentPlan = Boolean(summary?.plan);
 
   return (
@@ -117,7 +172,7 @@ export default function BillingPage() {
             <p>크레딧은 이미지 생성 성공 시에만 사용되고, 실패한 생성은 자동 복구됩니다.</p>
           </div>
           <button className="button-secondary portal-button" onClick={openPortal} type="button" disabled={busyProduct !== null}>
-            <Icon name="arrow-up-right" size={16} /> 구독결제관리
+            <Icon name="arrow-up-right" size={16} /> Polar 구독결제관리
           </button>
         </div>
 
@@ -132,15 +187,28 @@ export default function BillingPage() {
             </p>
           </div>
           {summary?.current_period_end && hasCurrentPlan && (
-            <span className="status-badge">
-              {summary.cancel_at_period_end
-                ? `다음 주기 구독 취소 예정 · ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")} 종료`
-                : summary.pending_plan
-                ? `${subscriptionPlans.find((plan) => plan.key === summary.pending_plan)?.name ?? summary.pending_plan} 예약 · ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")} 변경`
-                : `다음 결제 ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")}`}
-            </span>
+            <div className="billing-status-actions">
+              {summary.subscription_status === "active" && !summary.cancel_at_period_end && (
+                <button className="button-secondary cancel-subscription-button" type="button"
+                  disabled={busyProduct !== null || cancelNeedsVerification} onClick={() => void cancelSubscription()}>
+                  {busyProduct === "cancel" ? "확인 중..." : "구독 취소"}
+                </button>
+              )}
+              <span className="status-badge">
+                {summary.cancel_at_period_end
+                  ? `다음 주기 구독 취소 예정 · ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")} 종료`
+                  : summary.pending_plan
+                  ? `${subscriptionPlans.find((plan) => plan.key === summary.pending_plan)?.name ?? summary.pending_plan} 예약 · ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")} 변경`
+                  : `다음 결제 ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")}`}
+              </span>
+            </div>
           )}
         </div>
+        {cancelNeedsVerification && (
+          <p className="billing-verification-warning" role="alert">
+            취소 상태를 Polar 구독결제관리에서 확인해 주세요. 확인 후 이 페이지를 새로고침하세요.
+          </p>
+        )}
 
         <section className="pricing-section">
           <div className="section-heading">
@@ -191,7 +259,7 @@ export default function BillingPage() {
                   </ul>
                   <button
                     className={`${plan.key === "premium" ? "button-primary" : "button-secondary"} plan-button${isPending ? " is-pending" : ""}`}
-                    disabled={Boolean(busyProduct) || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
+                    disabled={Boolean(busyProduct) || cancelNeedsVerification || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
                     onClick={buttonAction}
                     type="button"
                   >
