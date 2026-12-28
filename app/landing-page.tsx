@@ -105,10 +105,10 @@ export function LandingPage() {
           <span>persona<span className="brand-light">canvas</span></span>
         </Link>
         <nav className="landing-nav" aria-label="랜딩 페이지 메뉴">
-          <a href="#landing-cta">Studio</a>
-          <a href="#face-lock">Feature</a>
-          <a href="#pricing">Price</a>
-          <Link href="/gallery">My Gallery</Link>
+          <a href="#landing-cta"><Icon name="sparkles" size={16} />Studio</a>
+          <a href="#face-lock"><Icon name="layers" size={16} />Feature</a>
+          <a href="#pricing"><Icon name="wallet" size={16} />Price</a>
+          <Link href="/gallery"><Icon name="grid" size={16} />My Gallery</Link>
         </nav>
         <div className="landing-actions">
           {(user || isLoading) && <LandingAuthAccount />}

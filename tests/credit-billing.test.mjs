@@ -287,11 +287,16 @@ test("landing navigation labels and links the requested sections and gallery", (
     "./components/auth-account": { AuthError: () => null },
     "./components/auth-provider": { useAuth: () => ({ user: null, isLoading: false }) },
     "./components/landing-auth-account": { LandingAuthAccount: () => null },
-    "./components/ui-icon": { Icon: () => null },
+    "./components/ui-icon": loadModule("app/components/ui-icon.tsx", {}),
     "../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
   });
   const markup = renderToStaticMarkup(React.createElement(LandingPage));
-  assert.match(markup, /<nav class="landing-nav"[^>]*><a href="#landing-cta">Studio<\/a><a href="#face-lock">Feature<\/a><a href="#pricing">Price<\/a><a href="\/gallery">My Gallery<\/a><\/nav>/);
+  const nav = markup.match(/<nav class="landing-nav"[^>]*>.*?<\/nav>/)?.[0];
+  assert.ok(nav);
+  for (const [href, label] of [["#landing-cta", "Studio"], ["#face-lock", "Feature"], ["#pricing", "Price"], ["/gallery", "My Gallery"]]) {
+    assert.ok(nav.includes(`href="${href}"`));
+    assert.match(nav, new RegExp(`<svg aria-hidden="true"[^>]*>.*?</svg>${label}</a>`));
+  }
 });
 
 test("landing profile shows the active plan, remaining balance and billing link", () => {
