@@ -302,7 +302,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .section-heading { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 15px; }
 .section-heading h2 { margin: 5px 0 0; font-size: 18px; letter-spacing: -.5px; }
 .current-plan-label { color: #963be4; font-weight: 700; }
-.section-caption { color: #97a19e; font-size: 10px; }
+.section-caption { color: #596562; font-size: 13px; font-weight: 700; }
 .plan-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; width: 70%; margin-inline: auto; padding-top: 20px; }
 .plan-card { min-width: 0; position: relative; display: flex; flex-direction: column; padding: 22px; border: 1px solid #e2e9e7; border-radius: 15px; color: #f5f7f6; background: #22262b; box-shadow: 0 10px 24px -24px rgba(0,68,71,.3); }
 .plan-card.is-featured { border-color: #8abbb4; box-shadow: 0 12px 28px -22px rgba(0,89,92,.31); }
