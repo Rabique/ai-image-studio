@@ -136,7 +136,7 @@ export default function BillingPage() {
               {summary.cancel_at_period_end
                 ? `다음 주기 구독 취소 예정 · ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")} 종료`
                 : summary.pending_plan
-                ? `${subscriptionPlans.find((plan) => plan.key === summary.pending_plan)?.name} 예약`
+                ? `${subscriptionPlans.find((plan) => plan.key === summary.pending_plan)?.name ?? summary.pending_plan} 예약 · ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")} 변경`
                 : `다음 결제 ${new Date(summary.current_period_end).toLocaleDateString("ko-KR")}`}
             </span>
           )}
