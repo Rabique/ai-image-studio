@@ -228,6 +228,76 @@ test("billing refreshes its summary when restored from the browser back-forward 
   cleanup();
 });
 
+function renderLandingAccount({ summary = null, error = "", open = true, user, onEffect = () => {} }) {
+  let stateIndex = 0;
+  const component = loadModule("app/components/landing-auth-account.tsx", {
+    react: {
+      ...React,
+      useState: () => [([open, summary, error])[stateIndex++], () => {}],
+      useRef: () => ({ current: null }),
+      useEffect: onEffect,
+    },
+    "next/link": ({ children, ...props }) => React.createElement("a", props, children),
+    "../../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
+    "./auth-provider": { useAuth: () => ({ user, isLoading: false, signOut: () => {} }) },
+  }).LandingAuthAccount;
+  return renderToStaticMarkup(React.createElement(component));
+}
+
+test("landing profile shows the active plan, remaining balance and billing link", () => {
+  const user = { id: "user-1", user_metadata: { name: "Creator" }, email: "creator@example.test" };
+  const markup = renderLandingAccount({ user, summary: { plan: "premium", balance: 150 } });
+  assert.match(markup, /현재 구독 플랜<\/span><strong>Premium/);
+  assert.match(markup, /잔여 크레딧<\/span><strong>150/);
+  assert.match(markup, /href="\/billing">Upgrade/);
+  assert.match(markup, />로그아웃<\/button>/);
+
+  const noPlan = renderLandingAccount({ user, summary: { plan: null, balance: 50 } });
+  assert.match(noPlan, /현재 구독 중인 플랜이 없습니다/);
+  assert.doesNotMatch(noPlan, /Upgrade/);
+  const error = renderLandingAccount({ user, error: "구독 정보를 불러오지 못했습니다." });
+  assert.match(error, /role="alert">구독 정보를 불러오지 못했습니다/);
+  assert.doesNotMatch(error, /잔여 크레딧/);
+  assert.equal(renderLandingAccount({ user: null }), "");
+});
+
+test("landing profile loads fresh subscription information on opening", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const effects = [];
+  const stateUpdates = [];
+  let stateIndex = 0;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return { ok: true, json: async () => ({ plan: "standard", balance: 42 }) };
+  };
+  const component = loadModule("app/components/landing-auth-account.tsx", {
+    react: {
+      ...React,
+      useState: () => {
+        const index = stateIndex++;
+        return [([true, null, ""])[index], (value) => stateUpdates.push({ index, value })];
+      },
+      useRef: () => ({ current: null }),
+      useEffect: (effect) => effects.push(effect),
+    },
+    "next/link": ({ children }) => children,
+    "../../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
+    "./auth-provider": {
+      useAuth: () => ({ user: { id: "user-1", user_metadata: { name: "Creator" } }, isLoading: false }),
+    },
+  }).LandingAuthAccount;
+  renderToStaticMarkup(React.createElement(component));
+  const cleanup = effects[1]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(request.url, "/api/billing/credits");
+  assert.equal(request.options.cache, "no-store");
+  assert.deepEqual(stateUpdates, [{ index: 1, value: { plan: "standard", balance: 42 } }]);
+  cleanup();
+  assert.equal(request.options.signal.aborted, true);
+});
+
 function signedWebhookRequest(event, options = {}) {
   const id = "evt_test_123";
   const timestamp = new Date();

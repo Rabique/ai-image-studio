@@ -4,8 +4,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AuthAccount, AuthError } from "./components/auth-account";
+import { AuthError } from "./components/auth-account";
 import { useAuth } from "./components/auth-provider";
+import { LandingAuthAccount } from "./components/landing-auth-account";
 import { Icon } from "./components/ui-icon";
 import { subscriptionPlans } from "../lib/billing/catalog";
 
@@ -109,7 +110,7 @@ export function LandingPage() {
           <a href="#pricing">요금제</a>
         </nav>
         <div className="landing-actions">
-          {(user || isLoading) && <AuthAccount />}
+          {(user || isLoading) && <LandingAuthAccount />}
           {!user && <StartLink className="button-primary landing-header-cta">시작하기</StartLink>}
         </div>
       </header>
