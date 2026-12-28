@@ -233,7 +233,7 @@ function renderLandingAccount({ summary = null, error = "", open = true, user, o
   const component = loadModule("app/components/landing-auth-account.tsx", {
     react: {
       ...React,
-      useState: () => [([open, summary, error])[stateIndex++], () => {}],
+      useState: () => [([open, false, summary, error])[stateIndex++], () => {}],
       useRef: () => ({ current: null }),
       useEffect: onEffect,
     },
@@ -277,7 +277,7 @@ test("landing profile loads fresh subscription information on opening", async (t
       ...React,
       useState: () => {
         const index = stateIndex++;
-        return [([true, null, ""])[index], (value) => stateUpdates.push({ index, value })];
+        return [([true, false, null, ""])[index], (value) => stateUpdates.push({ index, value })];
       },
       useRef: () => ({ current: null }),
       useEffect: (effect) => effects.push(effect),
@@ -293,9 +293,56 @@ test("landing profile loads fresh subscription information on opening", async (t
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(request.url, "/api/billing/credits");
   assert.equal(request.options.cache, "no-store");
-  assert.deepEqual(stateUpdates, [{ index: 1, value: { plan: "standard", balance: 42 } }]);
+  assert.deepEqual(stateUpdates, [{ index: 2, value: { plan: "standard", balance: 42 } }]);
   cleanup();
   assert.equal(request.options.signal.aborted, true);
+});
+
+test("landing profile opens on mouse hover while retaining click and touch controls", (t) => {
+  const originalDocument = globalThis.document;
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  });
+  globalThis.document = { activeElement: null };
+  const states = [false, false];
+  let stateIndex = 0;
+  const component = loadModule("app/components/landing-auth-account.tsx", {
+    react: {
+      ...React,
+      useState: () => {
+        const index = stateIndex++;
+        return [states[index], (value) => { states[index] = typeof value === "function" ? value(states[index]) : value; }];
+      },
+      useRef: () => ({ current: null }),
+      useEffect: () => {},
+    },
+    "next/link": ({ children }) => children,
+    "../../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
+    "./auth-provider": {
+      useAuth: () => ({ user: { id: "user-1", user_metadata: { name: "Creator" } }, isLoading: false }),
+    },
+  }).LandingAuthAccount;
+  function render() {
+    stateIndex = 0;
+    return component();
+  }
+  const leave = { pointerType: "mouse", currentTarget: { contains: () => false } };
+  let tree = render();
+  assert.equal(tree.props.children[0].props["aria-expanded"], false);
+  tree.props.onPointerEnter({ pointerType: "touch" });
+  assert.equal(render().props.children[0].props["aria-expanded"], false);
+  tree.props.onPointerEnter({ pointerType: "mouse" });
+  tree = render();
+  assert.equal(tree.props.children[0].props["aria-expanded"], true);
+  tree.props.onPointerLeave(leave);
+  tree = render();
+  assert.equal(tree.props.children[0].props["aria-expanded"], false);
+  tree.props.children[0].props.onClick();
+  tree = render();
+  assert.equal(tree.props.children[0].props["aria-expanded"], true);
+  tree.props.children[0].props.onClick();
+  assert.equal(render().props.children[0].props["aria-expanded"], false);
 });
 
 function signedWebhookRequest(event, options = {}) {

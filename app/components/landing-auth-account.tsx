@@ -55,18 +55,24 @@ function SubscriptionDetails() {
 
 export function LandingAuthAccount() {
   const { user, isLoading, signOut } = useAuth();
-  const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const open = pinned || hovered;
   const accountRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     function closeOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !accountRef.current?.contains(event.target)) setOpen(false);
+      if (event.target instanceof Node && !accountRef.current?.contains(event.target)) {
+        setPinned(false);
+        setHovered(false);
+      }
     }
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setOpen(false);
+        setPinned(false);
+        setHovered(false);
         buttonRef.current?.focus();
       }
     }
@@ -86,16 +92,32 @@ export function LandingAuthAccount() {
   const avatarInitial = displayName.charAt(0).toLocaleUpperCase("ko-KR") || "U";
 
   return (
-    <div className="landing-account" ref={accountRef}>
+    <div
+      className="landing-account"
+      onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(true); }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") {
+          setHovered(false);
+          if (event.currentTarget.contains(document.activeElement)) setPinned(true);
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !hovered) setPinned(false);
+      }}
+      ref={accountRef}
+    >
       <button
         aria-expanded={open}
         aria-label={`${displayName} 프로필`}
         className="avatar-link landing-account-trigger"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setPinned((value) => !value)}
         ref={buttonRef}
         type="button"
       >
-        <span className="avatar-placeholder">{avatarInitial}</span>
+        <span className="landing-account-avatar">
+          <span className="avatar-placeholder">{avatarInitial}</span>
+          <span aria-hidden="true" className="landing-account-indicator" />
+        </span>
         <span className="avatar-label">{displayName}</span>
       </button>
       {open && (
