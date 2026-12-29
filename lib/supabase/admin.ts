@@ -43,9 +43,104 @@ type GeneratedImageInput = {
   size_bytes: number;
 };
 
+export type AdminUser = {
+  id: string;
+  email: string | null;
+  full_name: string | null;
+  role: "admin" | "user" | null;
+  created_at: string;
+};
+
+export type AdminSubscription = {
+  user_id: string;
+  product_key: string;
+  status: string;
+  current_period_end: string;
+};
+
+export type AdminPayment = {
+  polar_environment: string;
+  polar_order_id: string;
+  user_id: string | null;
+  product_name: string | null;
+  status: string;
+  paid: boolean;
+  currency: string;
+  total_amount: number;
+  refunded_amount: number;
+  provider_created_at: string;
+};
+
+export type AdminRefundRequest = {
+  id: string;
+  polar_environment: string;
+  polar_order_id: string;
+  user_id: string | null;
+  reason: string;
+  requested_amount: number | null;
+  status: string;
+  resolution_note: string | null;
+  created_at: string;
+  updated_at: string;
+  resolved_by: string | null;
+  resolved_at: string | null;
+};
+
+export type AdminPolarRefund = {
+  polar_environment: string;
+  polar_refund_id: string;
+  polar_order_id: string;
+  refund_request_id: string | null;
+  status: string;
+  currency: string;
+  amount: number;
+  provider_created_at: string;
+};
+
+type PlanCreditSetting = {
+  product_key: string;
+  effective_at: string;
+  credits: number;
+  changed_by: string | null;
+};
+
+export type PlanPriceOperation = {
+  id: string;
+  environment: string;
+  product_key: string;
+  requested_price: number;
+  original_price_id: string;
+  initiated_by: string | null;
+  started_at: string;
+  completed_at: string | null;
+  outcome: "confirmed" | "reviewed" | null;
+};
+
 type BillingDatabase = {
   public: {
     Tables: {
+      users: { Row: AdminUser; Insert: never; Update: never; Relationships: [] };
+      user_subscriptions: { Row: AdminSubscription; Insert: never; Update: never; Relationships: [] };
+      payment_history: { Row: AdminPayment; Insert: never; Update: never; Relationships: [] };
+      refund_requests: {
+        Row: AdminRefundRequest;
+        Insert: never;
+        Update: Pick<AdminRefundRequest, "status" | "resolution_note" | "resolved_by" | "resolved_at" | "updated_at">;
+        Relationships: [];
+      };
+      polar_refunds: { Row: AdminPolarRefund; Insert: never; Update: never; Relationships: [] };
+      plan_credit_settings: {
+        Row: PlanCreditSetting;
+        Insert: Pick<PlanCreditSetting, "product_key" | "credits" | "changed_by">;
+        Update: never;
+        Relationships: [];
+      };
+      plan_price_operations: {
+        Row: PlanPriceOperation;
+        Insert: Pick<PlanPriceOperation, "environment" | "product_key" | "requested_price" | "original_price_id" | "initiated_by">;
+        Update: Pick<PlanPriceOperation, "completed_at" | "outcome">;
+        Relationships: [];
+      };
       generated_images: {
         Row: { id: string; user_id: string; storage_path: string; storage_provider: string };
         Insert: never;
@@ -100,6 +195,14 @@ type BillingDatabase = {
           p_event_data: SupabaseJson;
           p_product_key: string | null;
           p_pending_product_key: string | null;
+        };
+        Returns: string;
+      };
+      sync_polar_billing_snapshot: {
+        Args: {
+          p_environment: "sandbox" | "production";
+          p_kind: "order" | "refund";
+          p_data: SupabaseJson;
         };
         Returns: string;
       };

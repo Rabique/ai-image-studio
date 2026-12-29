@@ -1,4 +1,4 @@
--- Run only against an isolated test database after applying the user role migration.
+-- Run only against an isolated test database after applying the user role migrations.
 begin;
 
 select set_config('test.user_id', gen_random_uuid()::text, true);
@@ -6,8 +6,11 @@ insert into auth.users (id) values (current_setting('test.user_id')::uuid);
 
 do $$
 begin
-  if (select role from public.users where id = current_setting('test.user_id')::uuid) is distinct from 'user'::public.user_role then
-    raise exception 'New users must have the user role';
+  if not exists (
+    select 1 from public.users
+    where id = current_setting('test.user_id')::uuid and role is null
+  ) then
+    raise exception 'New users must have no assigned role';
   end if;
 end;
 $$;

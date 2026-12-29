@@ -39,12 +39,13 @@ Polar 연동은 서버 API를 사용하므로 Node 20 환경을 유지하며, Po
 
 - `APP_URL`: 로컬은 `http://localhost:3000`, 운영은 실제 서비스 주소(예: `https://www.ai-personacanvas.art`)
 - `POLAR_ENVIRONMENT`: 초기 검증 시 `sandbox` 사용. 실제 결제를 시작할 때만 `production`으로 변경
-- `POLAR_ACCESS_TOKEN`: 체크아웃 생성, 고객 세션 생성, 구독 변경 권한이 있는 서버 전용 Polar 토큰
+- `POLAR_ACCESS_TOKEN`: 체크아웃 생성, 고객 세션 생성, 구독 조회·변경 및 상품 조회·변경(`products:read`, `products:write`) 권한이 있는 서버 전용 Polar 토큰
 - `POLAR_PRODUCT_START`, `POLAR_PRODUCT_STANDARD`, `POLAR_PRODUCT_PREMIUM`, `POLAR_PRODUCT_TOPUP`: Polar에서 생성한 각 상품 ID
 - `POLAR_WEBHOOK_SECRET`: Polar 웹훅 endpoint 생성 후 받은 서명 secret
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`: Upstash Redis의 REST URL과 토큰
 
 Polar Sandbox에 다음 상품을 직접 생성하고, 가격 통화는 KRW로 설정하세요. 매월 구독 상품은 월간 반복 결제, Top-up은 일회성 결제입니다.
+아래는 초기 설정이며 구독 가격과 크레딧은 이후 관리자 페이지에서 변경할 수 있습니다.
 
 | 상품 | 가격 | 지급 크레딧 | High 품질 한도 |
 | --- | ---: | ---: | --- |
@@ -53,7 +54,7 @@ Polar Sandbox에 다음 상품을 직접 생성하고, 가격 통화는 KRW로 �
 | Premium | 월 ₩29,000 | 주기마다 150 | 구독 주기마다 5회 |
 | 크레딧 충전 | ₩10,000 | 주문마다 50 | 주문마다 5회 |
 
-Polar Dashboard에서 Webhook endpoint를 `/api/webhooks/polar`로 추가하고, `raw` 형식·API version `2026-10`·`order.paid`, `order.refunded`, `subscription.updated` 이벤트를 선택합니다. 웹훅은 Standard Webhooks 서명을 검증하며 `order.paid`가 확인된 뒤에만 크레딧을 지급합니다. 성공 URL 이동만으로는 크레딧을 지급하지 않습니다. 구독 관련 이벤트는 Polar의 최신 구독을 다시 조회하므로 토큰에 구독 조회 및 변경 권한이 필요합니다.
+Polar Dashboard에서 Webhook endpoint를 `/api/webhooks/polar`로 추가하고, `raw` 형식·API version `2026-10`·`order.created`, `order.updated`, `order.paid`, `order.refunded`, `refund.created`, `refund.updated`, `subscription.updated` 이벤트를 선택합니다. 웹훅은 Standard Webhooks 서명을 검증하며 `order.paid`가 확인된 뒤에만 크레딧을 지급합니다. 성공 URL 이동만으로는 크레딧을 지급하지 않습니다. 구독 관련 이벤트는 Polar의 최신 구독을 다시 조회하므로 토큰에 구독 조회 및 변경 권한이 필요합니다.
 
 Polar 고객 포털 설정에서 **Enable subscription plan changes**를 꺼 주세요. 플랜 변경은 앱의 결제 화면에서 예약하며, Polar API의 `next_period` 정책으로 다음 결제 주기에 적용하고 중간 추가 과금은 하지 않습니다. 고객 포털의 결제 수단 관리와 구독 해지는 계속 이용할 수 있습니다.
 
@@ -64,6 +65,18 @@ Polar 고객 포털 설정에서 **Enable subscription plan changes**를 꺼 주
 이후 [Polar 구독 동기화 migration](./supabase/migrations/20261229021719_reconcile_polar_subscriptions.sql)을 적용하고 새 앱 코드를 배포하세요. 결제 화면은 Polar의 현재 구독과 예약을 확인해 DB를 동기화하며, 동기화에 실패하면 구독 변경을 막고 오류를 표시합니다. Polar가 예약 변경 시 구독의 수정 시각을 갱신하지 않을 수 있으므로 동기화에는 DB 리비전 검사를 사용합니다.
 
 환불은 주문 후 7일 이내이고 해당 주문 크레딧을 전혀 사용하지 않은 경우만 허용합니다. Polar에서 환불하기 전에 주문 상태와 크레딧 사용 여부를 확인하세요. 환불 웹훅은 조건을 만족하면 해당 주문의 크레딧을 회수하고, 조건을 벗어나거나 일부 환불된 주문은 수동 확인 대상으로 기록합니다.
+
+결제·환불 이력 migration 적용 후 최신 웹훅 코드를 배포하고 위의 이벤트를 활성화하세요. `payment_history`는 Polar 주문 스냅샷, `refund_requests`는 앱의 환불 신청, `polar_refunds`는 부분 환불을 포함한 실제 Polar 환불을 별도로 보관합니다. 직접 환불된 내역은 신청 없이 기록되며, 신청과의 연결은 Polar 환불 metadata의 `refund_request_id`가 같은 환경·주문과 일치할 때만 이루어집니다. 이 테이블은 서비스 역할 전용이며 관리자 API는 서버에서 관리자 권한을 별도로 검증합니다.
+
+## 관리자 페이지
+
+[관리자 요금제 migration](./supabase/migrations/20261229060421_add_admin_plan_credit_settings.sql)을 기존 migration 다음에 적용하고 최신 앱 코드를 배포합니다. `/admin/login`에서 기존 Google·카카오 계정으로 로그인하며 `public.users.role = 'admin'`인 계정만 관리자 페이지와 API에 접근할 수 있습니다. 신규 가입자의 역할은 자동으로 지정되지 않습니다.
+
+회원과 결제 내역은 조회 전용이며 각 목록은 최근 100건을 표시합니다. 환불 요청의 검토 상태와 메모는 기록할 수 있지만 이 기능은 **실제 Polar 환불을 실행하지 않습니다**. 고객이 환불을 신청하는 화면도 별도로 제공하지 않습니다.
+
+관리자 요금제 화면은 설정된 `POLAR_ENVIRONMENT`의 Polar 상품 가격을 직접 수정합니다. 신규 결제에만 가격이 적용되며 기존 구독자의 가격은 유지됩니다. 크레딧 설정은 이후 신규·갱신 주문부터 적용하고 이미 지급된 크레딧은 유지합니다. 지연된 웹훅은 주문 생성 시점의 설정을 사용합니다. 가격 변경 결과가 불확실할 때는 재요청이 잠기므로 Polar 대시보드에서 실제 가격을 확인한 후 관리자 화면에서 검토를 완료하세요. 랜딩과 결제 화면은 실시간 가격 및 크레딧 조회 실패 시 이전 가격을 대신 표시하지 않습니다. 크레딧 충전 상품과 High 사용 한도는 이 화면에서 변경하지 않습니다.
+
+기존 이력을 가져오거나 누락을 복구하려면, `POLAR_ENVIRONMENT`, `POLAR_ACCESS_TOKEN`, `NEXT_PUBLIC_SUPABASE_URL`, 서버 전용 `SB_SECRET_KEY` 또는 `SUPABASE_SERVICE_ROLE_KEY`를 실행 환경에 설정하고 `node scripts/sync-polar-billing-history.mjs --apply`를 실행하세요. 이 스크립트는 `.env.local`을 자동으로 읽지 않습니다. Polar 토큰에는 주문 및 환불 조회 권한이 필요하며, Sandbox와 Production 이력은 구분 저장됩니다. 동기화는 기존 크레딧을 지급하거나 환불을 실행하지 않습니다.
 
 Upstash는 사용자별 분당 3회(슬라이딩 윈도)와 UTC 기준 하루 30회(고정 윈도)를 제한합니다. 두 제한 모두 실패한 생성 요청 시도도 집계하며, 실패 시 크레딧은 복구됩니다. Upstash 설정이 없거나 Redis에 연결할 수 없으면 생성 요청은 명시적으로 거부됩니다. DB는 크레딧 회계에만 사용되고 RPM/RPD 카운터를 저장하지 않습니다.
 
@@ -85,5 +98,7 @@ Upstash는 사용자별 분당 3회(슬라이딩 윈도)와 UTC 기준 하루 30
 - `/billing` — Polar 구독·크레딧 상품, 잔액 및 결제 관리
 - `/auth` — Google 및 카카오 소셜 로그인
 - `/login` — `/auth`로 이동하는 이전 경로
+- `/admin/login` — 별도 관리자 로그인
+- `/admin` — 대시보드, 회원·결제·환불·요금제 관리
 
 Google과 카카오 OAuth 제공자 자격 증명은 Supabase Auth 대시보드에서 설정하며 클라이언트 코드에는 두지 않습니다. 로그인과 신규 가입은 동일한 OAuth 흐름으로 처리됩니다.

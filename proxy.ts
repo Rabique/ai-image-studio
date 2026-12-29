@@ -37,13 +37,19 @@ export async function proxy(request: NextRequest) {
 
   // The existing Supabase OAuth allowlist points to /dashboard.
   if (request.nextUrl.pathname === "/dashboard" && (code || providerError)) {
-    if (providerError || !code) return redirectTo("/auth?error=oauth_callback");
+    const adminLogin = request.cookies.get("admin_oauth")?.value === "1";
+    function oauthRedirect(path: string) {
+      const redirectResponse = redirectTo(path);
+      redirectResponse.cookies.delete({ name: "admin_oauth", path: "/dashboard" });
+      return redirectResponse;
+    }
+    if (providerError || !code) return oauthRedirect(adminLogin ? "/admin/login?error=oauth_callback" : "/auth?error=oauth_callback");
     const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
     if (exchangeError) {
       console.error("Supabase OAuth callback failed:", exchangeError.code ?? exchangeError.name);
-      return redirectTo("/auth?error=oauth_callback");
+      return oauthRedirect(adminLogin ? "/admin/login?error=oauth_callback" : "/auth?error=oauth_callback");
     }
-    return redirectTo("/dashboard");
+    return oauthRedirect(adminLogin ? "/admin" : "/dashboard");
   }
 
   if (isDashboard) {

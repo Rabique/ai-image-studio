@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "../components/app-shell";
 import { Icon } from "../components/ui-icon";
 import { creditTopUp, generationCreditCosts, subscriptionPlans, type BillingProductKey, type PlanKey } from "../../lib/billing/catalog";
+import { useLivePlans } from "../../lib/billing/use-live-plans";
 
 type BillingSummary = {
   balance: number;
@@ -16,6 +17,7 @@ type BillingSummary = {
 };
 
 export default function BillingPage() {
+  const { plans: livePlans, error: plansError } = useLivePlans();
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [summaryError, setSummaryError] = useState("");
   const [notice, setNotice] = useState("");
@@ -247,16 +249,17 @@ export default function BillingPage() {
               <span className="panel-kicker">MONTHLY SUBSCRIPTION</span>
               <h2>월간 플랜{summary?.plan && <span className="current-plan-label"> [{subscriptionPlans.find((plan) => plan.key === summary.plan)?.name ?? summary.plan}]</span>}</h2>
             </div>
-            <span className="section-caption">크레딧은 결제 주기 종료 시 만료 · 이월되지 않음</span>
+            <span className="section-caption">표시 가격은 신규 구독 기준 · 최종 금액은 Polar에서 확인 · 크레딧은 이월되지 않음</span>
           </div>
           <div className="plan-grid">
             {subscriptionPlans.map((plan) => {
+              const live = livePlans?.find((item) => item.key === plan.key);
               const isCurrent = summary?.plan === plan.key && hasCurrentPlan;
               const isPending = !summary?.cancel_at_period_end && summary?.pending_plan === plan.key;
               const canChange = hasCurrentPlan && summary?.subscription_status === "active" && !summary.cancel_at_period_end;
               const description = plan.key === "premium" ? "High 품질 생성까지 필요한 크리에이터" : plan.description;
               const features = [
-                `${plan.credits} 크레딧 / 결제 주기`,
+                live ? `${live.credits} 크레딧 / 결제 주기` : (plansError || "크레딧 확인 중"),
                 "Low 1 · Medium 2 크레딧",
                 ...(plan.key === "premium" ? ["High 5 크레딧 · 주기당 최대 5회"] : ["Low · Medium 품질"]),
                 "크레딧 FIFO 사용 · 주기 종료 시 만료",
@@ -283,14 +286,14 @@ export default function BillingPage() {
                   <div className="plan-mark"><Icon name={plan.key === "premium" ? "sparkles" : "layers"} size={19} /></div>
                   <h3>{plan.name}</h3>
                   <p className="plan-description">{description}</p>
-                  <div className="plan-price"><strong>₩{plan.price.toLocaleString("ko-KR")}</strong><span>/ 월</span></div>
+                  <div className="plan-price"><strong>{live ? `₩${live.price.toLocaleString("ko-KR")}` : (plansError || "확인 중")}</strong><span>/ 월</span></div>
                   <div className="plan-separator" />
                   <ul>
                     {features.map((feature) => <li key={feature}><Icon name="check" size={15} />{feature}</li>)}
                   </ul>
                   <button
                     className={`${plan.key === "premium" ? "button-primary" : "button-secondary"} plan-button${isPending ? " is-pending" : ""}`}
-                    disabled={!summary || Boolean(busyProduct) || subscriptionNeedsVerification || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
+                    disabled={!live || !summary || Boolean(busyProduct) || subscriptionNeedsVerification || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
                     onClick={buttonAction}
                     type="button"
                   >

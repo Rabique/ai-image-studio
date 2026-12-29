@@ -232,6 +232,7 @@ function renderBilling(summary, useEffect = () => {}) {
     "../components/app-shell": { AppShell: ({ children }) => children },
     "../components/ui-icon": { Icon: () => null },
     "../../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
+    "../../lib/billing/use-live-plans": { useLivePlans: () => ({ plans: loadModule("lib/billing/catalog.ts", {}).subscriptionPlans, error: "" }) },
   }).default;
   return renderToStaticMarkup(React.createElement(BillingPage));
 }
@@ -544,6 +545,7 @@ function billingInteraction(summary) {
     "../components/app-shell": { AppShell: ({ children }) => children },
     "../components/ui-icon": { Icon: () => null },
     "../../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
+    "../../lib/billing/use-live-plans": { useLivePlans: () => ({ plans: loadModule("lib/billing/catalog.ts", {}).subscriptionPlans, error: "" }) },
   }).default;
   function find(element, predicate) {
     if (!element || typeof element !== "object") return null;
@@ -781,6 +783,7 @@ test("landing navigation labels and links the requested sections and gallery", (
     "./components/landing-auth-account": { LandingAuthAccount: () => null },
     "./components/ui-icon": loadModule("app/components/ui-icon.tsx", {}),
     "../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
+    "../lib/billing/use-live-plans": { useLivePlans: () => ({ plans: loadModule("lib/billing/catalog.ts", {}).subscriptionPlans, error: "" }) },
   });
   const markup = renderToStaticMarkup(React.createElement(LandingPage));
   const nav = markup.match(/<nav class="landing-nav"[^>]*>.*?<\/nav>/)?.[0];
@@ -908,13 +911,14 @@ function signedWebhookRequest(event, options = {}) {
   });
 }
 
-test("verified Polar events are forwarded once to the billing database RPC", async () => {
+test("verified Polar orders reach both credit processing and billing history", async () => {
   const calls = [];
   const route = loadModule("app/api/webhooks/polar/route.ts", {
     "../../../../lib/billing/catalog": {
       isBillingProductKey: (key) => ["start", "standard", "premium", "topup"].includes(key),
     },
     "../../../../lib/polar": {
+      getPolarEnvironment: () => "sandbox",
       getPolarProductKey: (id) => id === "product_topup" ? "topup" : null,
       getPolarWebhookSecret: () => webhookSecret,
     },
@@ -939,7 +943,90 @@ test("verified Polar events are forwarded once to the billing database RPC", asy
       p_product_key: "topup",
       p_pending_product_key: null,
     },
+  ], [
+    "sync_polar_billing_snapshot",
+    { p_environment: "sandbox", p_kind: "order", p_data: event.data },
   ]]);
+});
+
+test("billing history failures request a retry without repeating credit grants", async () => {
+  let processed = false;
+  let snapshots = 0;
+  const route = loadModule("app/api/webhooks/polar/route.ts", {
+    "../../../../lib/billing/catalog": { isBillingProductKey: () => false },
+    "../../../../lib/polar": {
+      getPolarEnvironment: () => "sandbox",
+      getPolarProductKey: () => "topup",
+      getPolarWebhookSecret: () => webhookSecret,
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async (name) => {
+          if (name === "process_polar_webhook") {
+            const result = processed ? "duplicate" : "granted";
+            processed = true;
+            return { data: result, error: null };
+          }
+          snapshots++;
+          return snapshots === 1
+            ? { data: null, error: { message: "temporarily unavailable" } }
+            : { data: "synced", error: null };
+        },
+      }),
+    },
+  });
+  const event = { type: "order.paid", data: { id: "order_123" } };
+  assert.equal((await route.POST(signedWebhookRequest(event))).status, 500);
+  assert.equal((await route.POST(signedWebhookRequest(event))).status, 200);
+  assert.equal(snapshots, 2);
+});
+
+test("refund events synchronize Polar refunds without treating them as approved requests", async () => {
+  const calls = [];
+  const route = loadModule("app/api/webhooks/polar/route.ts", {
+    "../../../../lib/billing/catalog": { isBillingProductKey: () => false },
+    "../../../../lib/polar": {
+      getPolarEnvironment: () => "sandbox",
+      getPolarProductKey: () => null,
+      getPolarWebhookSecret: () => webhookSecret,
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async (...args) => { calls.push(args); return { data: "synced", error: null }; },
+      }),
+    },
+  });
+  const event = { type: "refund.updated", data: { id: "refund_123", status: "succeeded" } };
+  assert.equal((await route.POST(signedWebhookRequest(event))).status, 200);
+  assert.deepEqual(calls[1], [
+    "sync_polar_billing_snapshot",
+    { p_environment: "sandbox", p_kind: "refund", p_data: event.data },
+  ]);
+});
+
+test("a refund is recorded even if the existing credit handler requires a retry", async () => {
+  const calls = [];
+  const route = loadModule("app/api/webhooks/polar/route.ts", {
+    "../../../../lib/billing/catalog": { isBillingProductKey: () => false },
+    "../../../../lib/polar": {
+      getPolarEnvironment: () => "sandbox",
+      getPolarProductKey: () => null,
+      getPolarWebhookSecret: () => webhookSecret,
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async (name) => {
+          calls.push(name);
+          return name === "process_polar_webhook"
+            ? { data: null, error: { message: "no matching credit grant" } }
+            : { data: "synced", error: null };
+        },
+      }),
+    },
+  });
+  const response = await route.POST(signedWebhookRequest({ type: "order.refunded", data: { id: "order_1" } }));
+  assert.equal(response.status, 500);
+  assert.deepEqual(calls, ["process_polar_webhook", "sync_polar_billing_snapshot"]);
 });
 
 test("scheduled cancellation webhook retains its subscription state and period", async () => {
@@ -952,6 +1039,7 @@ test("scheduled cancellation webhook retains its subscription state and period",
   const route = loadModule("app/api/webhooks/polar/route.ts", {
     "../../../../lib/billing/catalog": { isBillingProductKey: () => false },
     "../../../../lib/polar": {
+      getPolarEnvironment: () => "sandbox",
       getPolarProductKey: (id) => id === "premium-id" ? "premium" : null,
       getPolarWebhookSecret: () => webhookSecret,
       polarRequest: async () => data,
@@ -1012,13 +1100,17 @@ test("paid subscription events retain the paid period while carrying the current
   const route = loadModule("app/api/webhooks/polar/route.ts", {
     "../../../../lib/billing/catalog": { isBillingProductKey: () => false },
     "../../../../lib/polar": {
+      getPolarEnvironment: () => "sandbox",
       getPolarProductKey: (id) => id === "premium-id" ? "premium" : null,
       getPolarWebhookSecret: () => webhookSecret,
       polarRequest: async () => live,
     },
     "../../../../lib/supabase/admin": {
       getSupabaseAdminClient: () => ({
-        rpc: async (_, args) => { processed = args; return { data: "granted", error: null }; },
+        rpc: async (name, args) => {
+          if (name === "process_polar_webhook") processed = args;
+          return { data: "granted", error: null };
+        },
       }),
     },
   });

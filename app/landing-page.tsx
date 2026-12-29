@@ -9,6 +9,7 @@ import { useAuth } from "./components/auth-provider";
 import { LandingAuthAccount } from "./components/landing-auth-account";
 import { Icon } from "./components/ui-icon";
 import { subscriptionPlans } from "../lib/billing/catalog";
+import { useLivePlans } from "../lib/billing/use-live-plans";
 
 function StartLink({ className, children }: { className: string; children: ReactNode }) {
   const { user, isLoading } = useAuth();
@@ -58,21 +59,24 @@ const generatedSamples = [
   { src: "/personacanvas/botanical-3d.webp", alt: "파스텔 보타닉 일러스트 예시", position: "40% 70%" },
 ];
 
-const plans = subscriptionPlans.map((plan) => ({
-  name: plan.name,
-  price: plan.price,
-  description: plan.description,
-  featured: plan.key === "premium",
-  features: [
-    `결제 주기마다 ${plan.credits} 크레딧`,
-    "Low 1 · Medium 2 크레딧",
-    ...(plan.key === "premium" ? ["High 품질 · 주기당 최대 5회"] : ["Low · Medium 품질 생성"]),
-    "크레딧 FIFO 사용 · 이월되지 않음",
-  ],
-}));
-
 export function LandingPage() {
   const { user, isLoading } = useAuth();
+  const { plans: livePlans, error: plansError } = useLivePlans();
+  const plans = subscriptionPlans.map((plan) => {
+    const live = livePlans?.find((item) => item.key === plan.key);
+    return {
+      name: plan.name,
+      price: live?.price,
+      description: plan.description,
+      featured: plan.key === "premium",
+      features: [
+        live ? `결제 주기마다 ${live.credits} 크레딧` : (plansError || "크레딧 확인 중"),
+        "Low 1 · Medium 2 크레딧",
+        ...(plan.key === "premium" ? ["High 품질 · 주기당 최대 5회"] : ["Low · Medium 품질 생성"]),
+        "크레딧 FIFO 사용 · 이월되지 않음",
+      ],
+    };
+  });
   const [selectedVariant, setSelectedVariant] = useState(0);
   const [selectedSample, setSelectedSample] = useState<(typeof generatedSamples)[number] | null>(null);
   const sampleButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -357,7 +361,7 @@ export function LandingPage() {
                   </div>
                   <p className="landing-plan-description">{plan.description}</p>
                   <div aria-live="polite" className="landing-plan-price">
-                    <strong>₩{plan.price.toLocaleString("ko-KR")}</strong>
+                    <strong>{plan.price === undefined ? (plansError || "확인 중") : `₩${plan.price.toLocaleString("ko-KR")}`}</strong>
                     <span>/월</span>
                   </div>
                   <div className="landing-plan-includes">

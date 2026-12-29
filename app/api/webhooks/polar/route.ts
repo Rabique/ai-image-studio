@@ -1,6 +1,6 @@
 import { Webhook, WebhookVerificationError } from "standardwebhooks";
 import { isBillingProductKey } from "../../../../lib/billing/catalog";
-import { getPolarProductKey, getPolarWebhookSecret, polarRequest } from "../../../../lib/polar";
+import { getPolarEnvironment, getPolarProductKey, getPolarWebhookSecret, polarRequest } from "../../../../lib/polar";
 import { getSupabaseAdminClient, type SupabaseJson } from "../../../../lib/supabase/admin";
 
 type JsonObject = Record<string, unknown>;
@@ -128,17 +128,27 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { data: result, error } = await getSupabaseAdminClient().rpc("process_polar_webhook", {
+    const admin = getSupabaseAdminClient();
+    const { data: result, error } = await admin.rpc("process_polar_webhook", {
       p_webhook_id: webhookId,
       p_event_type: verified.type,
       p_event_data: eventData as SupabaseJson,
       p_product_key: resolvedProduct,
       p_pending_product_key: pendingProduct,
     });
+    const snapshotKind = ["order.created", "order.updated", "order.paid", "order.refunded"].includes(verified.type)
+      ? "order"
+      : ["refund.created", "refund.updated"].includes(verified.type) ? "refund" : null;
+    const snapshot = snapshotKind ? await admin.rpc("sync_polar_billing_snapshot", {
+      p_environment: getPolarEnvironment(),
+      p_kind: snapshotKind,
+      p_data: verified.data as SupabaseJson,
+    }) : null;
     if (error) {
       console.error("Polar webhook database processing failed:", error.message);
-      return Response.json({ error: "Webhook을 처리하지 못했습니다." }, { status: 500 });
     }
+    if (snapshot?.error) console.error("Polar billing history synchronization failed:", snapshot.error.message);
+    if (error || snapshot?.error) return Response.json({ error: "Webhook을 처리하지 못했습니다." }, { status: 500 });
     if (result === "refund_requires_manual_review") {
       console.warn("Polar refund requires manual credit review:", eventData.id);
     }
