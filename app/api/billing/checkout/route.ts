@@ -52,6 +52,7 @@ export async function POST(request: Request) {
       method: "POST",
       body: JSON.stringify({
         products: [productId],
+        locale: "ko",
         external_customer_id: auth.userId,
         customer_email: auth.email ?? undefined,
         customer_ip_address: customerIpAddress(request),

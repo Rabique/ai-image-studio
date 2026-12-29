@@ -37,6 +37,46 @@ function loadStudio() {
   });
 }
 
+test("checkout requests Korean for top-ups and subscriptions", async () => {
+  const calls = [];
+  const api = loadModule("app/api/billing/checkout/route.ts", {
+    "../../../../lib/billing/catalog": { isBillingProductKey: (product) => ["topup", "premium"].includes(product) },
+    "../../../../lib/billing/request": {
+      sameOriginRequest: () => true,
+      getBillingUser: async () => ({ userId: "user-123", email: "test@example.com" }),
+      isBillingResponse: () => false,
+    },
+    "../../../../lib/polar": {
+      getAppUrl: () => "https://example.com",
+      getPolarEnvironment: () => "sandbox",
+      getPolarProductId: (product) => `product-${product}`,
+      PolarApiError: class extends Error {},
+      PolarConfigurationError: class extends Error {},
+      polarRequest: async (url, options) => {
+        calls.push({ url, body: JSON.parse(options.body) });
+        return { url: "https://sandbox.polar.sh/checkout/test" };
+      },
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({ rpc: async () => ({ data: {}, error: null }) }),
+    },
+  });
+
+  for (const product of ["topup", "premium"]) {
+    const request = new Request("https://example.com/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ product }),
+    });
+    const response = await api.POST(request);
+    assert.equal(response.status, 200);
+  }
+  assert.deepEqual(calls.map(({ url, body }) => [url, body.products, body.locale]), [
+    ["/v1/checkouts/", ["product-topup"], "ko"],
+    ["/v1/checkouts/", ["product-premium"], "ko"],
+  ]);
+});
+
 test("Supabase admin accepts the Vercel secret key name and preserves explicit key precedence", (t) => {
   const names = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SB_SECRET_KEY"];
   const original = Object.fromEntries(names.map((name) => [name, process.env[name]]));
