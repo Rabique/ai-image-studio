@@ -3,12 +3,13 @@ import fs from "node:fs";
 import Module from "node:module";
 import path from "node:path";
 import test from "node:test";
+import React from "react";
 import ts from "typescript";
 
 function loadModule(relativePath, mocks) {
   const filename = path.resolve(relativePath);
   const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const mod = new Module(filename);
   mod.filename = filename;
@@ -18,6 +19,113 @@ function loadModule(relativePath, mocks) {
   mod._compile(code, filename);
   return mod.exports;
 }
+
+function adminPanelFixture() {
+  const states = [{
+    users: [], subscriptions: [], payments: [], refunds: [], polarRefunds: [], plans: [], plansError: null,
+    operations: [], environment: "sandbox",
+    counts: { users: 1, subscriptions: 0, payments: 0, refunds: 0, pendingRefunds: 0 },
+  }, "", "", false, false];
+  const sequence = { current: 0 };
+  let stateIndex = 0;
+  const { AdminPanel } = loadModule("app/admin/admin-panel.tsx", {
+    react: {
+      ...React,
+      useState: () => {
+        const index = stateIndex++;
+        return [states[index], (value) => { states[index] = value; }];
+      },
+      useRef: () => sequence,
+      useCallback: (callback) => callback,
+      useEffect: () => {},
+    },
+    "next/link": ({ children }) => children,
+    "../components/auth-provider": { useAuth: () => ({ signOut: async () => {}, error: null }) },
+  });
+  function find(element, predicate) {
+    if (!element || typeof element !== "object") return null;
+    if (predicate(element)) return element;
+    for (const child of React.Children.toArray(element.props?.children)) {
+      const result = find(child, predicate);
+      if (result) return result;
+    }
+    return null;
+  }
+  return {
+    states,
+    button() {
+      stateIndex = 0;
+      return find(AdminPanel({ section: "dashboard" }), (element) =>
+        element.type === "button" && (element.props.children === "새로고침" || element.props.children === "새로고침 중..."));
+    },
+  };
+}
+
+test("admin refresh shows progress and confirms the newest data", async () => {
+  const fixture = adminPanelFixture();
+  const originalFetch = globalThis.fetch;
+  let finish;
+  const calls = [];
+  globalThis.fetch = (...args) => {
+    calls.push(args);
+    return new Promise((resolve) => { finish = resolve; });
+  };
+  try {
+    fixture.button().props.onClick();
+    assert.equal(fixture.button().props.children, "새로고침 중...");
+    assert.equal(fixture.button().props.disabled, true);
+    const updated = { ...fixture.states[0], counts: { ...fixture.states[0].counts, users: 2 } };
+    finish({ ok: true, json: async () => updated });
+    await new Promise(setImmediate);
+    assert.deepEqual(calls, [["/api/admin/data", { cache: "no-store" }]]);
+    assert.equal(fixture.states[0].counts.users, 2);
+    assert.equal(fixture.states[2], "최신 데이터를 불러왔습니다.");
+    assert.equal(fixture.button().props.disabled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("admin refresh reports failures and does not claim partial plan data succeeded", async () => {
+  const fixture = adminPanelFixture();
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({ ok: false, json: async () => ({ error: "조회 실패" }) });
+    fixture.button().props.onClick();
+    await new Promise(setImmediate);
+    assert.equal(fixture.states[1], "조회 실패");
+    assert.equal(fixture.states[2], "");
+    assert.equal(fixture.button().props.disabled, false);
+
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ plansError: "요금제 조회 실패" }) });
+    fixture.button().props.onClick();
+    await new Promise(setImmediate);
+    assert.match(fixture.states[2], /요금제 정보는 확인하지 못했습니다/);
+    assert.equal(fixture.states[1], "");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("an older admin refresh cannot overwrite newer data", async () => {
+  const fixture = adminPanelFixture();
+  const originalFetch = globalThis.fetch;
+  const pending = [];
+  globalThis.fetch = () => new Promise((resolve) => pending.push(resolve));
+  try {
+    const click = fixture.button().props.onClick;
+    click();
+    click();
+    const base = fixture.states[0];
+    pending[1]({ ok: true, json: async () => ({ ...base, counts: { ...base.counts, users: 3 } }) });
+    await new Promise(setImmediate);
+    pending[0]({ ok: true, json: async () => ({ ...base, counts: { ...base.counts, users: 2 } }) });
+    await new Promise(setImmediate);
+    assert.equal(fixture.states[0].counts.users, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test("admin access verifies the session and database role on every call", async () => {
   let claims = { sub: "user-1" };

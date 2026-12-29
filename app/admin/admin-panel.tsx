@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AdminPayment, AdminPolarRefund, AdminRefundRequest, AdminSubscription, AdminUser, PlanPriceOperation } from "../../lib/supabase/admin";
 import type { PlanKey } from "../../lib/billing/catalog";
 import { useAuth } from "../components/auth-provider";
@@ -104,17 +104,24 @@ export function AdminPanel({ section }: { section: AdminSection }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const loadSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     try {
       const response = await fetch("/api/admin/data", { cache: "no-store" });
       const result = await response.json() as AdminData & { error?: string };
       if (!response.ok) throw new Error(result.error ?? "관리 데이터를 불러오지 못했습니다.");
+      if (sequence !== loadSequence.current) return null;
       setData(result);
       setError("");
+      return result;
     } catch (reason) {
+      if (sequence !== loadSequence.current) return null;
       setData(null);
       setError(reason instanceof Error ? reason.message : "관리 데이터를 불러오지 못했습니다.");
+      return null;
     }
   }, []);
 
@@ -122,6 +129,21 @@ export function AdminPanel({ section }: { section: AdminSection }) {
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  async function refresh() {
+    setRefreshing(true);
+    setNotice("");
+    try {
+      const result = await load();
+      if (result) {
+        setNotice(result.plansError
+          ? "데이터를 새로 불러왔지만 요금제 정보는 확인하지 못했습니다."
+          : "최신 데이터를 불러왔습니다.");
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   async function save(url: string, method: string, body: object) {
     if (busy) return false;
@@ -156,7 +178,7 @@ export function AdminPanel({ section }: { section: AdminSection }) {
       <div className="admin-sidebar-bottom"><Link href="/">사이트로 이동</Link><button type="button" onClick={() => void signOut()}>로그아웃</button></div>
     </aside>
     <main className="admin-main">
-      <header className="admin-heading"><div><span className="admin-kicker">ADMIN CONSOLE</span><h1>{title}</h1></div><button className="admin-small-button" onClick={() => void load()} type="button">새로고침</button></header>
+      <header className="admin-heading"><div><span className="admin-kicker">ADMIN CONSOLE</span><h1>{title}</h1></div><button className="admin-small-button" onClick={() => void refresh()} type="button" disabled={refreshing}>{refreshing ? "새로고침 중..." : "새로고침"}</button></header>
       {error && <p className="admin-error" role="alert">{error}</p>}
       {authError && <p className="admin-error" role="alert">{authError}</p>}
       {notice && <p className="admin-notice" role="status">{notice}</p>}
