@@ -12,6 +12,7 @@ declare
   v_result text;
   v_subscription public.user_subscriptions%rowtype;
   v_grant public.credit_grants%rowtype;
+  v_revision text;
 begin
   if has_function_privilege('service_role', 'public.process_polar_webhook_legacy(text,text,jsonb,text,text)', 'execute')
     or not has_function_privilege('service_role', 'public.process_polar_webhook(text,text,jsonb,text,text)', 'execute') then
@@ -95,6 +96,49 @@ begin
   select * into strict v_grant from public.credit_grants where polar_order_id = 'test-order-3';
   if v_subscription.product_key <> 'premium' or v_grant.product_key <> 'standard' or v_grant.credits_remaining <> 100 then
     raise exception 'Current subscription and paid order products were confused';
+  end if;
+
+  select sync_revision::text into v_revision from public.user_subscriptions
+    where polar_subscription_id = 'test-subscription-2';
+  v_result := public.reconcile_polar_subscription(
+    v_second_user_id, v_revision, v_resumed || '{"id":"test-subscription-2"}'::jsonb,
+    'premium', 'standard'
+  );
+  if v_result <> 'reconciled' then raise exception 'Pending plan was not reconciled'; end if;
+  if public.reconcile_polar_subscription(
+    v_second_user_id, v_revision, v_resumed || '{"id":"test-subscription-2"}'::jsonb,
+    'premium', null
+  ) <> 'retry' then raise exception 'Stale synchronization was accepted'; end if;
+  select sync_revision::text into v_revision from public.user_subscriptions
+    where polar_subscription_id = 'test-subscription-2';
+  if public.reconcile_polar_subscription(
+    v_user_id, v_revision, v_resumed || '{"id":"test-subscription-2"}'::jsonb,
+    'premium', null
+  ) <> 'retry' then raise exception 'Another user reconciled the subscription'; end if;
+  begin
+    perform public.reconcile_polar_subscription(
+      v_second_user_id, v_revision,
+      v_resumed || '{"id":"test-subscription-2","status":"canceled"}'::jsonb, 'premium', null
+    );
+    raise exception 'An equal-version status conflict was accepted';
+  exception when raise_exception then
+    if sqlerrm = 'An equal-version status conflict was accepted' then raise; end if;
+  end;
+  perform public.process_polar_webhook(
+    'test-pending-stale', 'subscription.updated',
+    v_resumed || '{"id":"test-subscription-2"}'::jsonb, 'premium', null
+  );
+  select * into strict v_subscription from public.user_subscriptions where polar_subscription_id = 'test-subscription-2';
+  if v_subscription.pending_product_key <> 'standard' then
+    raise exception 'Equal-version webhook overwrote a reconciled pending plan';
+  end if;
+  v_order := v_order || '{"id":"test-order-pending"}'::jsonb;
+  if public.process_polar_webhook('test-order-pending', 'order.paid', v_order, 'standard', null) <> 'granted' then
+    raise exception 'Equal-version paid order was not processed';
+  end if;
+  select * into strict v_subscription from public.user_subscriptions where polar_subscription_id = 'test-subscription-2';
+  if v_subscription.pending_product_key <> 'standard' then
+    raise exception 'Equal-version paid order overwrote a reconciled pending plan';
   end if;
 
   v_order := jsonb_build_object(

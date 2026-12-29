@@ -25,7 +25,7 @@ Migration은 파일 순서대로 적용하고 Supabase migration 이력에도 �
 
 7. [Polar 크레딧 migration](./supabase/migrations/20261224050403_add_polar_credit_billing.sql)을 적용합니다. 이 migration은 FIFO 크레딧 원장, 이미지 생성 예약·정산, Polar 웹훅 중복 방지, 구독 기간과 환불 상태를 저장합니다. 생성 요청의 RPM/RPD 제한은 DB가 아닌 Upstash에서 관리합니다.
 
-   Migration 파일의 버전은 운영 Supabase 프로젝트의 이력과 일치합니다. 다른 프로젝트에 이전 버전의 migration이 적용되어 있다면 이력을 확인하고 별도로 조정하세요. 운영 DB에 이전 quota 함수가 없다면 생성하지 않아도 됩니다.
+   기존에 적용된 migration의 버전은 운영 Supabase 프로젝트의 이력과 일치합니다. 새 migration은 별도로 적용해야 합니다. 다른 프로젝트에 이전 버전의 migration이 적용되어 있다면 이력을 확인하고 별도로 조정하세요. 운영 DB에 이전 quota 함수가 없다면 생성하지 않아도 됩니다.
 
 8. [9:16 이미지 비율 migration](./supabase/migrations/20261224080531_add_9_16_image_aspect_ratio.sql)을 적용합니다. 기존 2:3 및 3:2 이미지 메타데이터는 유지됩니다.
 
@@ -60,6 +60,8 @@ Polar 고객 포털 설정에서 **Enable subscription plan changes**를 꺼 주
 결제 화면의 구독 취소는 현재 결제 주기 종료 시 적용됩니다. 종료 전에 **구독 재개**를 누르면 취소 예약을 철회하고 기존 일정대로 갱신합니다. 예약된 플랜 변경이 있다면 구독 취소 전에 현재 플랜의 **예약 변경 취소**로 해제해야 합니다. 취소·재개 요청 후 Polar 응답과 `subscription.updated` 웹훅이 앱에 반영된 상태를 확인하며, 동기화가 지연되거나 결과가 불확실할 때는 재요청 전에 Polar 구독결제관리에서 확인하세요. 구독 주기 크레딧은 주기 종료 시 만료되지만 별도 충전 크레딧은 유지됩니다.
 
 구독 재개 배포 시에는 **최신 웹훅 처리 코드를 먼저 배포한 뒤** [웹훅 순서 보호 migration](./supabase/migrations/20261229014151_order_polar_subscription_events.sql)을 적용하세요. Migration이 적용되기 전에는 재개 요청이 차단됩니다. 기존 웹훅 코드가 실행 중인 환경에 migration을 먼저 적용하면 구독 결제 웹훅 처리가 실패할 수 있습니다. 운영 적용 전 격리된 DB에서 [순서 검증 SQL](./tests/polar-webhook-ordering.sql)을 실행하고 Polar Sandbox에서 실제 취소·재개와 갱신을 검증하세요. 이 SQL은 테스트용 사용자와 결제 데이터를 만들므로 운영 DB에서는 실행하지 마세요.
+
+이후 [Polar 구독 동기화 migration](./supabase/migrations/20261229021719_reconcile_polar_subscriptions.sql)을 적용하고 새 앱 코드를 배포하세요. 결제 화면은 Polar의 현재 구독과 예약을 확인해 DB를 동기화하며, 동기화에 실패하면 구독 변경을 막고 오류를 표시합니다. Polar가 예약 변경 시 구독의 수정 시각을 갱신하지 않을 수 있으므로 동기화에는 DB 리비전 검사를 사용합니다.
 
 환불은 주문 후 7일 이내이고 해당 주문 크레딧을 전혀 사용하지 않은 경우만 허용합니다. Polar에서 환불하기 전에 주문 상태와 크레딧 사용 여부를 확인하세요. 환불 웹훅은 조건을 만족하면 해당 주문의 크레딧을 회수하고, 조건을 벗어나거나 일부 환불된 주문은 수동 확인 대상으로 기록합니다.
 

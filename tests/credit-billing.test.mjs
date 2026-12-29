@@ -196,6 +196,119 @@ function renderBilling(summary, useEffect = () => {}) {
   return renderToStaticMarkup(React.createElement(BillingPage));
 }
 
+function reconciliationFixture({ results = ["reconciled"], snapshot, onCall = () => {} } = {}) {
+  const live = snapshot ?? {
+    id: "sub-1", product_id: "standard-id", status: "active",
+    created_at: "2026-01-01T00:00:00Z", modified_at: "2026-01-02T00:00:00Z",
+    current_period_start: "2027-01-01T00:00:00Z", current_period_end: "2027-02-01T00:00:00Z",
+    cancel_at_period_end: false,
+    pending_update: { product_id: "premium-id", applies_at: "2027-02-01T00:00:00Z" },
+  };
+  let attempts = 0;
+  const helper = loadModule("lib/billing/reconcile-subscription.ts", {
+    "./catalog": loadModule("lib/billing/catalog.ts", {}),
+    "../polar": {
+      getPolarProductKey: (id) => ({ "standard-id": "standard", "premium-id": "premium" })[id] ?? null,
+      polarRequest: async () => live,
+    },
+    "../supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async (name, args) => {
+          onCall(name, args);
+          if (name === "get_polar_subscription_sync_target") {
+            return { data: { id: "sub-1", revision: String(attempts) }, error: null };
+          }
+          return { data: results[attempts++], error: null };
+        },
+      }),
+    },
+  });
+  return { helper, live };
+}
+
+test("reconciliation retries a concurrent update and stores the freshly fetched pending plan", async () => {
+  const calls = [];
+  const { helper } = reconciliationFixture({ results: ["retry", "reconciled"], onCall: (...args) => calls.push(args) });
+  const result = await helper.reconcileSubscription("user-1");
+  assert.equal(result.pending, "premium");
+  assert.equal(calls.filter(([name]) => name === "get_polar_subscription_sync_target").length, 2);
+  const writes = calls.filter(([name]) => name === "reconcile_polar_subscription");
+  assert.deepEqual(writes.map(([, args]) => args.p_revision), ["0", "1"]);
+  assert.equal(writes[1][1].p_pending_product_key, "premium");
+});
+
+test("reconciliation rejects unknown pending products rather than erasing the reservation", async () => {
+  const { helper, live } = reconciliationFixture();
+  assert.throws(() => helper.parsePolarSubscription({
+    ...live, pending_update: { product_id: "unknown", applies_at: live.current_period_end },
+  }, "sub-1"), /not configured/);
+  assert.throws(() => helper.parsePolarSubscription({ ...live, pending_update: undefined }, "sub-1"), /invalid pending/);
+});
+
+test("reconciliation fails rather than accepting repeated concurrent changes", async () => {
+  const { helper } = reconciliationFixture({ results: ["retry", "retry", "retry"] });
+  await assert.rejects(helper.reconcileSubscription("user-1"), /changed while reconciling/);
+});
+
+test("subscription synchronization rejects unauthorized requests and reports Polar failures", async () => {
+  let allowed = false;
+  const route = loadModule("app/api/billing/sync-subscription/route.ts", {
+    "../../../../lib/billing/reconcile-subscription": { reconcileSubscription: async () => { throw new Error("offline"); } },
+    "../../../../lib/billing/request": {
+      getBillingUser: async () => ({ userId: "user-1" }), isBillingResponse: () => false,
+      sameOriginRequest: () => allowed,
+    },
+  });
+  const request = new Request("https://example.test/api/billing/sync-subscription", { method: "POST" });
+  assert.equal((await route.POST(request)).status, 403);
+  allowed = true;
+  assert.equal((await route.POST(request)).status, 503);
+});
+
+test("plan change confirms the Polar result and reconciled state before reporting success", async () => {
+  const { helper, live } = reconciliationFixture();
+  const before = helper.parsePolarSubscription({ ...live, pending_update: null }, "sub-1");
+  const after = helper.parsePolarSubscription(live, "sub-1");
+  let syncs = 0;
+  let patch;
+  class PolarApiError extends Error {}
+  class PolarConfigurationError extends Error {}
+  const route = loadModule("app/api/billing/change-plan/route.ts", {
+    "../../../../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
+    "../../../../lib/billing/reconcile-subscription": {
+      parsePolarSubscription: helper.parsePolarSubscription,
+      reconcileSubscription: async () => (++syncs === 1 ? before : after),
+    },
+    "../../../../lib/billing/request": {
+      getBillingUser: async () => ({ userId: "user-1" }), isBillingResponse: () => false, sameOriginRequest: () => true,
+    },
+    "../../../../lib/polar": {
+      getPolarProductId: () => "premium-id", PolarApiError, PolarConfigurationError,
+      polarRequest: async (_, options) => { patch = JSON.parse(options.body); return live; },
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({ rpc: async () => ({ data: {
+        polar_subscription_id: "sub-1", product_key: "standard", pending_product_key: null,
+        status: "active", cancel_at_period_end: false,
+      }, error: null }) }),
+    },
+  });
+  const request = () => new Request("https://example.test/api/billing/change-plan", {
+    method: "POST", body: JSON.stringify({ plan: "premium" }),
+  });
+  const response = await route.POST(request());
+  assert.equal(response.status, 200);
+  assert.deepEqual(patch, { product_id: "premium-id", proration_behavior: "next_period" });
+  assert.equal(syncs, 2);
+  assert.equal((await response.json()).status, "scheduled");
+
+  live.pending_update = null;
+  syncs = 0;
+  const failed = await route.POST(request());
+  assert.equal(failed.status, 502);
+  assert.equal((await failed.json()).verificationRequired, true);
+});
+
 test("billing displays remaining credits and scheduled cancellation without offering another subscription", () => {
   const summary = {
     balance: 150, high_remaining: 5, plan: "premium", subscription_status: "active",
@@ -429,6 +542,7 @@ test("billing confirms cancellation and waits for webhook-backed summary before 
       assert.deepEqual(JSON.parse(options.body), { plan: "premium", periodEnd: summary.current_period_end });
       return { ok: true, json: async () => ({ status: "scheduled" }) };
     }
+    if (url === "/api/billing/sync-subscription") return { ok: true };
     reads++;
     return { ok: true, json: async () => ({ ...summary, cancel_at_period_end: reads === 2 }) };
   };
@@ -462,7 +576,7 @@ test("billing blocks pending plan changes and reports webhook delays without cla
   const delayed = billingInteraction(summary);
   delayed.button().props.onClick();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(calls, 6);
+  assert.equal(calls, 11);
   assert.match(delayed.states[2], /앱에 아직 반영되지 않았습니다/);
   assert.equal(delayed.states[4], true);
   assert.equal(delayed.button().props.disabled, true);

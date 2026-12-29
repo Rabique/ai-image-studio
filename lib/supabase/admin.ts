@@ -79,6 +79,20 @@ type BillingDatabase = {
         Args: Record<string, never>;
         Returns: boolean;
       };
+      get_polar_subscription_sync_target: {
+        Args: { p_user_id: string };
+        Returns: { id: string; revision: string } | null;
+      };
+      reconcile_polar_subscription: {
+        Args: {
+          p_user_id: string;
+          p_revision: string;
+          p_subscription: SupabaseJson;
+          p_product_key: string;
+          p_pending_product_key: string | null;
+        };
+        Returns: string;
+      };
       process_polar_webhook: {
         Args: {
           p_webhook_id: string;

@@ -25,6 +25,11 @@ export default function BillingPage() {
 
   const loadSummary = useCallback(async () => {
     try {
+      const syncResponse = await fetch("/api/billing/sync-subscription", { method: "POST" });
+      if (!syncResponse.ok) {
+        const sync = await syncResponse.json() as { error?: string };
+        throw new Error(sync.error ?? "구독 상태를 확인하지 못했습니다.");
+      }
       const response = await fetch("/api/billing/credits", { cache: "no-store" });
       const data = await response.json() as BillingSummary & { error?: string };
       if (!response.ok) throw new Error(data.error ?? "크레딧 정보를 불러오지 못했습니다.");
@@ -32,6 +37,7 @@ export default function BillingPage() {
       setSummaryError("");
       return data;
     } catch (error) {
+      setSummary(null);
       setSummaryError(error instanceof Error ? error.message : "크레딧 정보를 불러오지 못했습니다.");
       return null;
     }
@@ -73,19 +79,33 @@ export default function BillingPage() {
     if (busyProduct) return;
     setBusyProduct(plan);
     setNotice("");
+    let confirmedFailure = false;
     try {
       const response = await fetch("/api/billing/change-plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ plan }),
       });
-      const data = await response.json() as { status?: string; error?: string };
-      if (!response.ok) throw new Error(data.error ?? "플랜 변경을 처리하지 못했습니다.");
+      const data = await response.json() as { status?: string; error?: string; verificationRequired?: boolean };
+      if (!response.ok) {
+        confirmedFailure = response.status < 500 && !data.verificationRequired;
+        if (data.verificationRequired || response.status >= 500) setSubscriptionNeedsVerification(true);
+        throw new Error(data.error ?? "플랜 변경을 처리하지 못했습니다.");
+      }
+      if (data.status !== "change_canceled" && data.status !== "scheduled") {
+        setSubscriptionNeedsVerification(true);
+        throw new Error("플랜 변경 결과를 확인하지 못했습니다. Polar 구독결제관리에서 확인해 주세요.");
+      }
+      const latest = await loadSummary();
+      if (!latest || latest.pending_plan !== (data.status === "scheduled" ? plan : null)) {
+        setSubscriptionNeedsVerification(true);
+        throw new Error("플랜 변경 결과가 앱에 반영되지 않았습니다. Polar 구독결제관리에서 확인해 주세요.");
+      }
       setNotice(data.status === "change_canceled"
         ? "예약된 플랜 변경을 취소했습니다."
         : "다음 결제 주기부터 플랜이 변경되도록 예약했습니다.");
-      await loadSummary();
     } catch (error) {
+      if (!confirmedFailure) setSubscriptionNeedsVerification(true);
       setNotice(error instanceof Error ? error.message : "플랜 변경을 처리하지 못했습니다.");
     } finally {
       setBusyProduct(null);
@@ -270,7 +290,7 @@ export default function BillingPage() {
                   </ul>
                   <button
                     className={`${plan.key === "premium" ? "button-primary" : "button-secondary"} plan-button${isPending ? " is-pending" : ""}`}
-                    disabled={Boolean(busyProduct) || subscriptionNeedsVerification || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
+                    disabled={!summary || Boolean(busyProduct) || subscriptionNeedsVerification || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
                     onClick={buttonAction}
                     type="button"
                   >
