@@ -336,7 +336,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .topup-card { display: flex; align-items: center; gap: 14px; width: 90%; margin: 22px auto 0; padding: 17px 19px; border: 1px solid #e4ebe9; border-radius: 14px; background: linear-gradient(100deg, #ccc, #c5c8c6); }
 .topup-icon { width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 12px; color: #1460d2; background: #e8f1ff; }
 .topup-copy { flex: 1; }
-.topup-copy .panel-kicker { font-size: 9.9px; font-weight: 700; }
+.topup-copy .panel-kicker { color: #303c3a; font-size: 9.9px; font-weight: 700; }
 .topup-copy h2 { margin: 5px 0 4px; font-size: 13.2px; font-weight: 700; }
 .topup-copy p { margin: 0; color: #53625f; font-size: 11px; font-weight: 700; }
 .topup-offer { display: flex; flex-direction: column; gap: 4px; margin-right: 7px; text-align: right; }
