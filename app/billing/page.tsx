@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "../components/app-shell";
 import { Icon } from "../components/ui-icon";
 import { creditTopUp, generationCreditCosts, subscriptionPlans, type BillingProductKey, type PlanKey } from "../../lib/billing/catalog";
@@ -19,8 +19,9 @@ export default function BillingPage() {
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [summaryError, setSummaryError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busyProduct, setBusyProduct] = useState<BillingProductKey | "portal" | "cancel" | null>(null);
-  const [cancelNeedsVerification, setCancelNeedsVerification] = useState(false);
+  const [busyProduct, setBusyProduct] = useState<BillingProductKey | "portal" | "cancel" | "resume" | null>(null);
+  const [subscriptionNeedsVerification, setSubscriptionNeedsVerification] = useState(false);
+  const subscriptionRequestInFlight = useRef(false);
 
   const loadSummary = useCallback(async () => {
     try {
@@ -107,54 +108,63 @@ export default function BillingPage() {
     }
   }
 
-  async function cancelSubscription() {
-    if (busyProduct || cancelNeedsVerification || !summary?.plan || !summary.current_period_end) return;
+  async function changeCancellation(cancel: boolean) {
+    if (busyProduct || subscriptionRequestInFlight.current || subscriptionNeedsVerification
+      || !summary?.plan || !summary.current_period_end) return;
     if (summary.pending_plan) {
-      setNotice("예약된 플랜 변경을 먼저 취소한 후 구독 취소를 진행해 주세요.");
+      setNotice(cancel
+        ? "예약된 플랜 변경을 먼저 취소한 후 구독 취소를 진행해 주세요."
+        : "예약된 플랜 변경이 있습니다. Polar 구독결제관리에서 확인해 주세요.");
       return;
     }
     const { plan, current_period_end: periodEnd } = summary;
     const date = new Date(periodEnd).toLocaleString("ko-KR");
-    if (!window.confirm(
-      `구독을 취소 예약하시겠습니까?\n\n${date}에 구독이 종료되고 자동 결제가 중단됩니다. 현재 주기의 구독 크레딧은 종료 시 만료되며, 별도 충전 크레딧은 유지됩니다.`,
-    )) return;
+    const confirmation = cancel
+      ? `구독을 취소 예약하시겠습니까?\n\n${date}에 구독이 종료되고 자동 결제가 중단됩니다. 현재 주기의 구독 크레딧은 종료 시 만료되며, 별도 충전 크레딧은 유지됩니다.`
+      : `구독 취소 예약을 철회하시겠습니까?\n\n구독이 계속 유지되며 ${date}에 자동 결제가 예정됩니다. 현재 주기의 구독 크레딧은 주기 종료 시 만료됩니다.`;
+    if (!window.confirm(confirmation)) return;
 
-    setBusyProduct("cancel");
+    subscriptionRequestInFlight.current = true;
+    setBusyProduct(cancel ? "cancel" : "resume");
     setNotice("");
     try {
-      const response = await fetch("/api/billing/cancel-subscription", {
+      const response = await fetch(cancel ? "/api/billing/cancel-subscription" : "/api/billing/resume-subscription", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ plan, periodEnd }),
       });
       const data = await response.json() as { status?: string; error?: string; verificationRequired?: boolean };
       if (!response.ok) {
-        if (data.verificationRequired || response.status >= 500) {
-          setCancelNeedsVerification(true);
+        if (data.verificationRequired || (response.status >= 500 && data.verificationRequired !== false)) {
+          setSubscriptionNeedsVerification(true);
           setNotice(data.verificationRequired && data.error
             ? data.error
-            : "취소 결과를 확인하지 못했습니다. 다시 요청하기 전에 Polar 구독결제관리에서 확인해 주세요.");
+            : "구독 변경 결과를 확인하지 못했습니다. 다시 요청하기 전에 Polar 구독결제관리에서 확인해 주세요.");
         } else {
-          setNotice(data.error ?? "구독 취소를 처리하지 못했습니다.");
+          setNotice(data.error ?? "구독 변경을 처리하지 못했습니다.");
         }
         return;
       }
-      if (data.status !== "scheduled") throw new Error("취소 결과를 확인하지 못했습니다.");
+      if (data.status !== (cancel ? "scheduled" : "resumed")) throw new Error("구독 변경 결과를 확인하지 못했습니다.");
       for (let attempt = 0; attempt < 5; attempt++) {
         if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 1000));
         const latest = await loadSummary();
-        if (latest?.plan === plan && latest.cancel_at_period_end
+        if (latest?.plan === plan && latest.subscription_status === "active"
+          && latest.cancel_at_period_end === cancel && !latest.pending_plan
           && latest.current_period_end && Date.parse(latest.current_period_end) === Date.parse(periodEnd)) {
-          setNotice("구독 취소가 예약되었습니다. 현재 결제 주기가 끝나면 종료됩니다.");
+          setNotice(cancel
+            ? "구독 취소가 예약되었습니다. 현재 결제 주기가 끝나면 종료됩니다."
+            : "구독 취소 예약이 철회되었습니다. 다음 결제일부터 구독이 갱신됩니다.");
           return;
         }
       }
-      setCancelNeedsVerification(true);
-      setNotice("Polar에서 취소 예약을 확인했지만 앱에 아직 반영되지 않았습니다. Polar 구독결제관리에서 확인 후 다시 방문해 주세요.");
+      setSubscriptionNeedsVerification(true);
+      setNotice("Polar에서 구독 변경을 확인했지만 앱에 아직 반영되지 않았습니다. Polar 구독결제관리에서 확인 후 다시 방문해 주세요.");
     } catch {
-      setCancelNeedsVerification(true);
-      setNotice("취소 결과를 확인하지 못했습니다. 다시 요청하기 전에 Polar 구독결제관리에서 확인해 주세요.");
+      setSubscriptionNeedsVerification(true);
+      setNotice("구독 변경 결과를 확인하지 못했습니다. 다시 요청하기 전에 Polar 구독결제관리에서 확인해 주세요.");
     } finally {
+      subscriptionRequestInFlight.current = false;
       setBusyProduct(null);
     }
   }
@@ -188,10 +198,11 @@ export default function BillingPage() {
           </div>
           {summary?.current_period_end && hasCurrentPlan && (
             <div className="billing-status-actions">
-              {summary.subscription_status === "active" && !summary.cancel_at_period_end && (
+              {summary.subscription_status === "active" && (
                 <button className="button-secondary cancel-subscription-button" type="button"
-                  disabled={busyProduct !== null || cancelNeedsVerification} onClick={() => void cancelSubscription()}>
-                  {busyProduct === "cancel" ? "확인 중..." : "구독 취소"}
+                  disabled={busyProduct !== null || subscriptionNeedsVerification}
+                  onClick={() => void changeCancellation(!summary.cancel_at_period_end)}>
+                  {busyProduct === "cancel" || busyProduct === "resume" ? "확인 중..." : summary.cancel_at_period_end ? "구독 재개" : "구독 취소"}
                 </button>
               )}
               <span className="status-badge">
@@ -204,9 +215,9 @@ export default function BillingPage() {
             </div>
           )}
         </div>
-        {cancelNeedsVerification && (
+        {subscriptionNeedsVerification && (
           <p className="billing-verification-warning" role="alert">
-            취소 상태를 Polar 구독결제관리에서 확인해 주세요. 확인 후 이 페이지를 새로고침하세요.
+            구독 상태를 Polar 구독결제관리에서 확인해 주세요. 확인 후 이 페이지를 새로고침하세요.
           </p>
         )}
 
@@ -259,7 +270,7 @@ export default function BillingPage() {
                   </ul>
                   <button
                     className={`${plan.key === "premium" ? "button-primary" : "button-secondary"} plan-button${isPending ? " is-pending" : ""}`}
-                    disabled={Boolean(busyProduct) || cancelNeedsVerification || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
+                    disabled={Boolean(busyProduct) || subscriptionNeedsVerification || isPending || (isCurrent && !summary?.pending_plan) || (hasCurrentPlan && Boolean(summary?.cancel_at_period_end))}
                     onClick={buttonAction}
                     type="button"
                   >

@@ -75,6 +75,10 @@ type BillingDatabase = {
         Args: { p_user_id: string };
         Returns: CurrentSubscription;
       };
+      billing_subscription_ordering_ready: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
       process_polar_webhook: {
         Args: {
           p_webhook_id: string;

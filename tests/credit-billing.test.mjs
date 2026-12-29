@@ -186,6 +186,7 @@ function renderBilling(summary, useEffect = () => {}) {
       useState: () => [([summary, "", "", null, false])[stateIndex++], () => {}],
       useCallback: (callback) => callback,
       useEffect,
+      useRef: () => ({ current: false }),
     },
     "next/link": ({ children }) => children,
     "../components/app-shell": { AppShell: ({ children }) => children },
@@ -214,53 +215,57 @@ test("billing displays remaining credits and scheduled cancellation without offe
   const active = renderBilling({ ...summary, cancel_at_period_end: false });
   assert.match(active, /class="status-badge">다음 결제 /);
   assert.match(active, /구독 취소<\/button><span class="status-badge">다음 결제 /);
-  assert.doesNotMatch(markup, /cancel-subscription-button/);
+  assert.match(markup, /구독 재개<\/button><span class="status-badge">다음 주기 구독 취소 예정/);
   assert.match(active, />다음 결제 주기부터 변경/);
   const start = renderBilling({ ...summary, plan: "start", cancel_at_period_end: false });
   assert.match(start, /class="plan-card is-current"/);
   assert.doesNotMatch(renderBilling(null), /class="plan-card[^"]* is-current"/);
 });
 
-function cancellationRoute({ stored = {}, live = {}, update, onRequest = () => {}, origin = true, authenticated = true } = {}) {
-  const periodEnd = "2027-01-28T01:14:13Z";
+function cancellationRoute({ stored = {}, live = {}, update, onRequest = () => {}, origin = true, authenticated = true, cancel = true, ready = true } = {}) {
+  const periodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   const subscription = {
     polar_subscription_id: "sub-1", product_key: "premium", status: "active",
     current_period_end: periodEnd, cancel_at_period_end: false, ...stored,
   };
   const polar = {
     id: "sub-1", status: "active", product_id: "premium-id", current_period_end: periodEnd,
-    cancel_at_period_end: false, pending_update: null, ...live,
+    cancel_at_period_end: !cancel, pending_update: null, ...live,
   };
   class PolarApiError extends Error {}
   class PolarConfigurationError extends Error {}
-  const route = loadModule("app/api/billing/cancel-subscription/route.ts", {
-    "../../../../lib/billing/catalog": loadModule("lib/billing/catalog.ts", {}),
-    "../../../../lib/billing/request": {
+  const action = loadModule("lib/billing/subscription-action.ts", {
+    "./catalog": loadModule("lib/billing/catalog.ts", {}),
+    "./request": {
       sameOriginRequest: () => origin,
       getBillingUser: async () => authenticated
         ? { userId: "user-1" }
         : { response: Response.json({ error: "로그인이 필요합니다." }, { status: 401 }) },
       isBillingResponse: (auth) => "response" in auth,
     },
-    "../../../../lib/polar": {
+    "../polar": {
       getPolarProductKey: (id) => id === "premium-id" ? "premium" : null,
       PolarApiError, PolarConfigurationError,
       polarRequest: async (path, options) => {
         onRequest(path, options);
         if (!options) return polar;
         if (update instanceof Error) throw update;
-        return update ?? { ...polar, cancel_at_period_end: true };
+        return typeof update === "function" ? update(polar) : update ?? { ...polar, cancel_at_period_end: cancel };
       },
     },
-    "../../../../lib/supabase/admin": {
+    "../supabase/admin": {
       getSupabaseAdminClient: () => ({
         rpc: async (name, args) => {
+          if (name === "billing_subscription_ordering_ready") return { data: ready, error: null };
           assert.equal(name, "get_current_subscription_for_user");
           assert.deepEqual(args, { p_user_id: "user-1" });
           return { data: subscription, error: null };
         },
       }),
     },
+  });
+  const route = loadModule(cancel ? "app/api/billing/cancel-subscription/route.ts" : "app/api/billing/resume-subscription/route.ts", {
+    "../../../../lib/billing/subscription-action": action,
   });
   return {
     post: (body = { plan: "premium", periodEnd }) => route.POST(new Request("https://example.test/api/billing/cancel-subscription", {
@@ -312,8 +317,8 @@ test("cancellation handles an already scheduled cancellation without another upd
 test("cancellation reports an uncertain outcome when Polar's update fails or is inconsistent", async () => {
   for (const update of [
     new Error("network timeout"),
-    { id: "sub-1", status: "active", product_id: "premium-id", current_period_end: "2027-01-28T01:14:13Z", cancel_at_period_end: false, pending_update: null },
-    { id: "sub-1", status: "active", product_id: "premium-id", current_period_end: "2027-01-28T01:14:13Z", cancel_at_period_end: true, pending_update: { product_id: "other" } },
+    (current) => ({ ...current, cancel_at_period_end: false }),
+    (current) => ({ ...current, cancel_at_period_end: true, pending_update: { product_id: "other" } }),
   ]) {
     const { post } = cancellationRoute({ update });
     const response = await post();
@@ -322,8 +327,55 @@ test("cancellation reports an uncertain outcome when Polar's update fails or is 
   }
 });
 
+test("resumption verifies the existing subscription and only clears a pending cancellation", async () => {
+  const calls = [];
+  const { post } = cancellationRoute({ cancel: false, onRequest: (...args) => calls.push(args) });
+  const response = await post();
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "resumed" });
+  assert.deepEqual(JSON.parse(calls[1][1].body), { cancel_at_period_end: false });
+
+  let writes = 0;
+  const already = cancellationRoute({ cancel: false, live: { cancel_at_period_end: false }, onRequest: (_, options) => { if (options) writes++; } });
+  assert.equal((await already.post()).status, 200);
+  assert.equal(writes, 0);
+});
+
+test("resumption refuses ended subscriptions and pending updates without changing Polar", async () => {
+  for (const options of [
+    { live: { status: "canceled" } },
+    { live: { pending_update: { product_id: "other" } } },
+    { live: { pending_update: undefined } },
+    { stored: { status: "canceled" } },
+    { origin: false },
+    { authenticated: false },
+    { ready: false },
+  ]) {
+    let writes = 0;
+    const { post } = cancellationRoute({ ...options, cancel: false, onRequest: (_, request) => { if (request) writes++; } });
+    const response = await post();
+    assert.ok([401, 403, 409, 503].includes(response.status));
+    assert.equal(writes, 0);
+  }
+  const expired = new Date(Date.now() - 1000).toISOString();
+  let requests = 0;
+  const { post } = cancellationRoute({
+    cancel: false, stored: { current_period_end: expired }, onRequest: () => { requests++; },
+  });
+  assert.equal((await post({ plan: "premium", periodEnd: expired })).status, 409);
+  assert.equal(requests, 0);
+});
+
+test("resumption reports uncertain Polar updates rather than claiming success", async () => {
+  const { post } = cancellationRoute({ cancel: false, update: new Error("timeout") });
+  const response = await post();
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).verificationRequired, true);
+});
+
 function billingInteraction(summary) {
   const states = [summary, "", "", null, false];
+  const inFlight = { current: false };
   let stateIndex = 0;
   const BillingPage = loadModule("app/billing/page.tsx", {
     react: {
@@ -334,6 +386,7 @@ function billingInteraction(summary) {
       },
       useCallback: (callback) => callback,
       useEffect: () => {},
+      useRef: () => inFlight,
     },
     "../components/app-shell": { AppShell: ({ children }) => children },
     "../components/ui-icon": { Icon: () => null },
@@ -413,6 +466,64 @@ test("billing blocks pending plan changes and reports webhook delays without cla
   assert.match(delayed.states[2], /앱에 아직 반영되지 않았습니다/);
   assert.equal(delayed.states[4], true);
   assert.equal(delayed.button().props.disabled, true);
+});
+
+test("billing confirms the next payment and waits for resumed state before reporting success", async (t) => {
+  const oldWindow = globalThis.window;
+  const oldFetch = globalThis.fetch;
+  t.after(() => { globalThis.window = oldWindow; globalThis.fetch = oldFetch; });
+  const summary = {
+    balance: 150, high_remaining: 5, plan: "premium", subscription_status: "active",
+    current_period_end: "2027-01-28T01:14:13Z", cancel_at_period_end: true, pending_plan: null,
+  };
+  let confirmation = "";
+  let reads = 0;
+  globalThis.window = {
+    confirm: (message) => { confirmation = message; return true; },
+    setTimeout: (callback) => { callback(); return 1; },
+  };
+  globalThis.fetch = async (url, options) => {
+    if (url === "/api/billing/resume-subscription") {
+      assert.deepEqual(JSON.parse(options.body), { plan: "premium", periodEnd: summary.current_period_end });
+      return { ok: true, json: async () => ({ status: "resumed" }) };
+    }
+    reads++;
+    return { ok: true, json: async () => ({ ...summary, cancel_at_period_end: reads < 2 }) };
+  };
+  const page = billingInteraction(summary);
+  page.button().props.onClick();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(confirmation, /자동 결제가 예정/);
+  assert.equal(reads, 2);
+  assert.match(page.states[2], /취소 예약이 철회/);
+});
+
+test("billing prevents a second resumption while the first request is in flight", async (t) => {
+  const oldWindow = globalThis.window;
+  const oldFetch = globalThis.fetch;
+  t.after(() => { globalThis.window = oldWindow; globalThis.fetch = oldFetch; });
+  const summary = {
+    balance: 150, high_remaining: 5, plan: "premium", subscription_status: "active",
+    current_period_end: "2027-01-28T01:14:13Z", cancel_at_period_end: true, pending_plan: null,
+  };
+  let requests = 0;
+  let finish;
+  globalThis.window = { confirm: () => true };
+  globalThis.fetch = async (url) => {
+    if (url === "/api/billing/resume-subscription") {
+      requests++;
+      return await new Promise((resolve) => { finish = resolve; });
+    }
+    return { ok: true, json: async () => ({ ...summary, cancel_at_period_end: false }) };
+  };
+  const page = billingInteraction(summary);
+  const button = page.button();
+  button.props.onClick();
+  button.props.onClick();
+  assert.equal(requests, 1);
+  finish({ ok: true, json: async () => ({ status: "resumed" }) });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(page.states[2], /취소 예약이 철회/);
 });
 
 test("billing does not submit when confirmation is declined and locks on an uncertain server error", async (t) => {
@@ -679,11 +790,17 @@ test("verified Polar events are forwarded once to the billing database RPC", asy
 
 test("scheduled cancellation webhook retains its subscription state and period", async () => {
   let processed;
+  const data = {
+    id: "sub-1", product_id: "premium-id", status: "active", pending_update: null,
+    cancel_at_period_end: true, current_period_start: "2026-12-28T01:00:00Z",
+    current_period_end: "2027-01-28T01:14:13Z", modified_at: "2026-12-28T01:00:00Z",
+  };
   const route = loadModule("app/api/webhooks/polar/route.ts", {
     "../../../../lib/billing/catalog": { isBillingProductKey: () => false },
     "../../../../lib/polar": {
       getPolarProductKey: (id) => id === "premium-id" ? "premium" : null,
       getPolarWebhookSecret: () => webhookSecret,
+      polarRequest: async () => data,
     },
     "../../../../lib/supabase/admin": {
       getSupabaseAdminClient: () => ({
@@ -691,16 +808,75 @@ test("scheduled cancellation webhook retains its subscription state and period",
       }),
     },
   });
-  const data = {
-    id: "sub-1", product_id: "premium-id", status: "active", pending_update: null,
-    cancel_at_period_end: true, current_period_end: "2027-01-28T01:14:13Z",
-  };
   const response = await route.POST(signedWebhookRequest({ type: "subscription.updated", data }));
   assert.equal(response.status, 200);
   assert.equal(processed.name, "process_polar_webhook");
   assert.deepEqual(processed.args.p_event_data, data);
   assert.equal(processed.args.p_product_key, "premium");
   assert.equal(processed.args.p_pending_product_key, null);
+});
+
+test("subscription webhooks reconcile the latest Polar state and fail closed on lookup errors", async () => {
+  const live = {
+    id: "sub-1", product_id: "premium-id", status: "active", pending_update: null,
+    cancel_at_period_end: false, current_period_start: "2026-12-28T01:00:00Z",
+    current_period_end: "2027-01-28T01:14:13Z", modified_at: "2026-12-28T02:00:00Z",
+  };
+  let processed;
+  let fail = false;
+  const route = loadModule("app/api/webhooks/polar/route.ts", {
+    "../../../../lib/billing/catalog": { isBillingProductKey: () => false },
+    "../../../../lib/polar": {
+      getPolarProductKey: (id) => id === "premium-id" ? "premium" : null,
+      getPolarWebhookSecret: () => webhookSecret,
+      polarRequest: async () => { if (fail) throw new Error("unavailable"); return live; },
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async (_, args) => { processed = args; return { data: "subscription_updated", error: null }; },
+      }),
+    },
+  });
+  const stale = { ...live, cancel_at_period_end: true, modified_at: "2026-12-28T01:00:00Z" };
+  const response = await route.POST(signedWebhookRequest({ type: "subscription.updated", data: stale }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(processed.p_event_data, live);
+  processed = undefined;
+  fail = true;
+  const failed = await route.POST(signedWebhookRequest({ type: "subscription.updated", data: stale }));
+  assert.equal(failed.status, 503);
+  assert.equal(processed, undefined);
+});
+
+test("paid subscription events retain the paid period while carrying the current Polar state", async () => {
+  const live = {
+    id: "sub-1", product_id: "premium-id", status: "active", pending_update: null,
+    cancel_at_period_end: false, current_period_start: "2027-01-28T01:14:13Z",
+    current_period_end: "2027-02-28T01:14:13Z", modified_at: "2027-01-28T01:14:13Z",
+  };
+  let processed;
+  const route = loadModule("app/api/webhooks/polar/route.ts", {
+    "../../../../lib/billing/catalog": { isBillingProductKey: () => false },
+    "../../../../lib/polar": {
+      getPolarProductKey: (id) => id === "premium-id" ? "premium" : null,
+      getPolarWebhookSecret: () => webhookSecret,
+      polarRequest: async () => live,
+    },
+    "../../../../lib/supabase/admin": {
+      getSupabaseAdminClient: () => ({
+        rpc: async (_, args) => { processed = args; return { data: "granted", error: null }; },
+      }),
+    },
+  });
+  const order = {
+    id: "order-1", product_id: "premium-id", subscription_id: "sub-1",
+    subscription: { id: "sub-1", current_period_end: "2027-01-28T01:14:13Z" },
+  };
+  const response = await route.POST(signedWebhookRequest({ type: "order.paid", data: order }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(processed.p_event_data.subscription, order.subscription);
+  assert.deepEqual(processed.p_event_data.app_current_subscription, live);
+  assert.equal(processed.p_event_data.app_current_product_key, "premium");
 });
 
 test("invalid Polar webhook signatures never reach the billing database", async () => {

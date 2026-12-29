@@ -1,6 +1,6 @@
 import { Webhook, WebhookVerificationError } from "standardwebhooks";
 import { isBillingProductKey } from "../../../../lib/billing/catalog";
-import { getPolarProductKey, getPolarWebhookSecret } from "../../../../lib/polar";
+import { getPolarProductKey, getPolarWebhookSecret, polarRequest } from "../../../../lib/polar";
 import { getSupabaseAdminClient, type SupabaseJson } from "../../../../lib/supabase/admin";
 
 type JsonObject = Record<string, unknown>;
@@ -63,7 +63,51 @@ export async function POST(request: Request) {
   if (!isObject(verified) || typeof verified.type !== "string" || !isObject(verified.data)) {
     return Response.json({ error: "Webhook 형식이 올바르지 않습니다." }, { status: 400 });
   }
-  const eventData = verified.data;
+  let eventData = verified.data;
+  const orderSubscription = isObject(eventData.subscription) ? eventData.subscription : null;
+  const orderSubscriptionId = verified.type === "order.paid"
+    ? (typeof eventData.subscription_id === "string" ? eventData.subscription_id
+      : typeof orderSubscription?.id === "string" ? orderSubscription.id : null)
+    : null;
+  if (verified.type === "subscription.updated" || orderSubscriptionId) {
+    const subscriptionId = verified.type === "subscription.updated" ? eventData.id : orderSubscriptionId;
+    if (typeof subscriptionId !== "string" || !subscriptionId) {
+      return Response.json({ error: "구독 정보가 올바르지 않습니다." }, { status: 400 });
+    }
+    try {
+      const current = await polarRequest<unknown>(`/v1/subscriptions/${encodeURIComponent(subscriptionId)}`);
+      if (!isObject(current) || current.id !== subscriptionId
+        || typeof (current.modified_at ?? current.created_at) !== "string"
+        || typeof current.status !== "string" || typeof current.product_id !== "string"
+        || typeof current.current_period_start !== "string" || typeof current.current_period_end !== "string"
+        || typeof current.cancel_at_period_end !== "boolean" || current.pending_update === undefined) {
+        console.error("Polar returned an invalid current subscription.");
+        return Response.json({ error: "현재 구독 상태를 확인하지 못했습니다." }, { status: 503 });
+      }
+      if (verified.type === "subscription.updated") {
+        eventData = current;
+      } else {
+        const latestProduct = getProductKey(current.product_id, current.metadata);
+        const pending = isObject(current.pending_update) ? current.pending_update : null;
+        const latestPendingProduct = getPolarProductKey(
+          typeof pending?.product_id === "string" ? pending.product_id : null,
+        );
+        if (!latestProduct || latestProduct === "topup" || current.pending_update === undefined) {
+          console.error("Polar returned an unmapped current subscription.");
+          return Response.json({ error: "현재 구독 상품을 확인하지 못했습니다." }, { status: 503 });
+        }
+        eventData = {
+          ...eventData,
+          app_current_subscription: current,
+          app_current_product_key: latestProduct,
+          app_current_pending_product_key: latestPendingProduct,
+        };
+      }
+    } catch (error) {
+      console.error("Polar subscription reconciliation failed:", error instanceof Error ? error.message : "unknown error");
+      return Response.json({ error: "현재 구독 상태를 확인하지 못했습니다." }, { status: 503 });
+    }
+  }
   const productId = eventData.product_id;
   const product = getProductKey(
     productId,

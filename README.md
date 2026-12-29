@@ -53,11 +53,13 @@ Polar Sandbox에 다음 상품을 직접 생성하고, 가격 통화는 KRW로 �
 | Premium | 월 ₩29,000 | 주기마다 150 | 구독 주기마다 5회 |
 | 크레딧 충전 | ₩10,000 | 주문마다 50 | 주문마다 5회 |
 
-Polar Dashboard에서 Webhook endpoint를 `/api/webhooks/polar`로 추가하고, `raw` 형식·API version `2026-10`·`order.paid`, `order.refunded`, `subscription.updated` 이벤트를 선택합니다. 웹훅은 Standard Webhooks 서명을 검증하며 `order.paid`가 확인된 뒤에만 크레딧을 지급합니다. 성공 URL 이동만으로는 크레딧을 지급하지 않습니다.
+Polar Dashboard에서 Webhook endpoint를 `/api/webhooks/polar`로 추가하고, `raw` 형식·API version `2026-10`·`order.paid`, `order.refunded`, `subscription.updated` 이벤트를 선택합니다. 웹훅은 Standard Webhooks 서명을 검증하며 `order.paid`가 확인된 뒤에만 크레딧을 지급합니다. 성공 URL 이동만으로는 크레딧을 지급하지 않습니다. 구독 관련 이벤트는 Polar의 최신 구독을 다시 조회하므로 토큰에 구독 조회 및 변경 권한이 필요합니다.
 
 Polar 고객 포털 설정에서 **Enable subscription plan changes**를 꺼 주세요. 플랜 변경은 앱의 결제 화면에서 예약하며, Polar API의 `next_period` 정책으로 다음 결제 주기에 적용하고 중간 추가 과금은 하지 않습니다. 고객 포털의 결제 수단 관리와 구독 해지는 계속 이용할 수 있습니다.
 
-결제 화면의 구독 취소는 현재 결제 주기 종료 시 적용됩니다. 예약된 플랜 변경이 있다면 먼저 현재 플랜의 **예약 변경 취소**로 해제해야 합니다. 취소 요청 후 Polar 응답과 `subscription.updated` 웹훅이 앱에 반영된 상태를 확인하며, 동기화가 지연되거나 결과가 불확실할 때는 재요청 전에 Polar 구독결제관리에서 확인하세요. 구독 주기 크레딧은 주기 종료 시 만료되지만 별도 충전 크레딧은 유지됩니다.
+결제 화면의 구독 취소는 현재 결제 주기 종료 시 적용됩니다. 종료 전에 **구독 재개**를 누르면 취소 예약을 철회하고 기존 일정대로 갱신합니다. 예약된 플랜 변경이 있다면 구독 취소 전에 현재 플랜의 **예약 변경 취소**로 해제해야 합니다. 취소·재개 요청 후 Polar 응답과 `subscription.updated` 웹훅이 앱에 반영된 상태를 확인하며, 동기화가 지연되거나 결과가 불확실할 때는 재요청 전에 Polar 구독결제관리에서 확인하세요. 구독 주기 크레딧은 주기 종료 시 만료되지만 별도 충전 크레딧은 유지됩니다.
+
+구독 재개 배포 시에는 **최신 웹훅 처리 코드를 먼저 배포한 뒤** [웹훅 순서 보호 migration](./supabase/migrations/20261228110500_order_polar_subscription_events.sql)을 적용하세요. Migration이 적용되기 전에는 재개 요청이 차단됩니다. 기존 웹훅 코드가 실행 중인 환경에 migration을 먼저 적용하면 구독 결제 웹훅 처리가 실패할 수 있습니다. 운영 적용 전 격리된 DB에서 [순서 검증 SQL](./tests/polar-webhook-ordering.sql)을 실행하고 Polar Sandbox에서 실제 취소·재개와 갱신을 검증하세요. 이 SQL은 테스트용 사용자와 결제 데이터를 만들므로 운영 DB에서는 실행하지 마세요.
 
 환불은 주문 후 7일 이내이고 해당 주문 크레딧을 전혀 사용하지 않은 경우만 허용합니다. Polar에서 환불하기 전에 주문 상태와 크레딧 사용 여부를 확인하세요. 환불 웹훅은 조건을 만족하면 해당 주문의 크레딧을 회수하고, 조건을 벗어나거나 일부 환불된 주문은 수동 확인 대상으로 기록합니다.
 
