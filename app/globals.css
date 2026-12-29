@@ -333,7 +333,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .plan-card.is-current .plan-button:hover:not(:disabled) { border-color: #084bb1; color: #fff; background: #084bb1; }
 @media (prefers-reduced-motion: reduce) { .portal-button::before, .plan-card.is-current::before { animation: none; } }
 @media (forced-colors: active) { .portal-button, .plan-card.is-current { border: 3px solid Highlight; } }
-.topup-card { display: flex; align-items: center; gap: 14px; margin-top: 22px; padding: 17px 19px; border: 1px solid #e4ebe9; border-radius: 14px; background: linear-gradient(100deg, #ccc, #c5c8c6); }
+.topup-card { display: flex; align-items: center; gap: 14px; width: 90%; margin: 22px auto 0; padding: 17px 19px; border: 1px solid #e4ebe9; border-radius: 14px; background: linear-gradient(100deg, #ccc, #c5c8c6); }
 .topup-icon { width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 12px; color: #1460d2; background: #e8f1ff; }
 .topup-copy { flex: 1; }
 .topup-copy .panel-kicker { font-size: 9.9px; font-weight: 700; }
